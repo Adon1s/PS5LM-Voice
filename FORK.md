@@ -341,4 +341,13 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     v2, ftpsrv STOR end to end, the SDK's 198). llama.cpp d2bceda3d with 0201 and 0202 applied, whisper.cpp v1.9.5
     compiled against its ggml, Mesa `97859a7` (with 0010). eboot.bin 109.5 MB (lean.24: 101.5). Two fixes on the way:
     `test-native-build.sh` resets a Mesa tree patched for another patch set (a kept build volume stopped on it), and
-    a closing brace the merge dropped in `dashboard.cpp`. Not yet: the console.
+    a closing brace the merge dropped in `dashboard.cpp`.
+  - Checked on the console as lean.25 (`2b3bf6d`, installed over lean.24 2026-12-20 10:02 with Steven's OK and started
+    from the PC with `ps5_wake_launch.py`), standing setting (Q2_K_XL v12 8k, screen on), llama.cpp build b339-d2bceda3:
+    serving 24 s after the launch; MiB largest / all free 1,046 / 1,064 when ready (lean.24: 1,022 / 1,056) and 798 /
+    904 after the warm-up (590 / 849); the screen 348 MiB (372). The planner's lines: Q2_K_XL with images 8k f16 11.5
+    of 11.8 GB, IQ3_XXS text only (images need 12.3 GB) 11.3, IQ2_S 10.5, gemma 4 E4B 6.2. A two-turn chat from the PC
+    kept its history; `stt` 1,482 ms for a 6 s take (whisper loaded in 695 ms); screen off in place freed 347 MiB
+    (all free 904 -> 1,251) with the server answering, on again in 202 ms; USB keyboard, mouse and HDMI-CEC input
+    opened. Triage fell back to the 4090 at 10:02:42 and came back to the PS5 at 10:03:43. Screenshots:
+    `D:\ps5lm-work\notes\ui-lean25\`.
