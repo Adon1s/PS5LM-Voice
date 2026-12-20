@@ -5,6 +5,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "model_plan.hpp"
+#include "settings.hpp"
+
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -15,15 +18,28 @@
 
 namespace ps5lm {
 
-struct MarketFile {
-    std::string name;            // "Qwen3.8-27B-UD-Q2_K_XL.gguf"
-    std::string sha256;          // from the repository's LFS pointer
+struct MarketShard {
+    std::string path;            // repo-relative path ("Q4_K_M/Model-00001-of-00003.gguf")
+    std::string name;            // basename ("Model-00001-of-00003.gguf")
+    std::string sha;             // LFS sha256 oid
     uint64_t    bytes = 0;
+};
+
+struct MarketFile {
+    std::string name;            // "Qwen3.8-27B-UD-Q2_K_XL.gguf" (or shard 1 path)
+    std::string sha256;          // from the repository's LFS pointer
+    uint64_t    bytes = 0;       // shard 1 LFS size (Range limit for Market::fetch)
+    uint64_t    total_bytes = 0; // total across split GGUF shards when split, else == bytes
+    std::vector<MarketShard> shards;  // sorted shards 1..N for split GGUFs (empty when unsplit)
+    uint32_t    split_parts_found = 0;  // shards present in repo (>0 when split)
+    uint32_t    split_parts_total = 0;  // expected shard count (>1 when split; 0 when unsplit)
     std::string plan;            // the planner's line, once its header was read
     int         fits  = -1;      // 1 fits, 0 too big, -1 not planned yet, -2 could not tell
     bool        checking = false;  // its header is being read
-    bool        fits_screen_off = false;  // PS5LM Lean: too big now, fits once the screen's memory is free
+    bool        fits_screen_off = false;  // PS5LM Voice: too big now, fits once the screen's memory is free
     double      need_gib = 0;              // ... and the least it needs, when too big
+    ModelInfo   info;            // cached GGUF metadata for instant replan()
+    bool        has_info = false;
 };
 
 struct MarketRepo {
@@ -37,6 +53,7 @@ struct MarketJob {
     std::string repo, file, sha256, dir;
     uint64_t    bytes = 0;
     std::string save_as;         // the name on the console when it is not the file's ("mmproj-<model>.gguf")
+    std::string revision;        // the commit to fetch it from (a Suggested entry's pin); empty: main
 };
 
 enum class DownloadState : uint8_t { queued, running, retrying, paused, failed, done };
@@ -66,16 +83,27 @@ struct MarketView {
 
 class Market {
   public:
+    Market() = default;
+    ~Market();
+    Market(const Market &) = delete;
+    Market & operator=(const Market &) = delete;
+
     // budget_gib: GPU memory free before any model, for the fit column.
-    // screen_gib (PS5LM Lean): what the screen holds while it is on, so a file
-    // too big now can say it fits with the screen off; 0 without a screen.
-    void start(double budget_gib, double screen_gib = 0);
+    void start(double budget_gib, const Settings & settings = Settings{},
+               const std::string & cache_dir = "/data/PS5LM/cache/prompts");
+    // PS5LM Voice: what the screen holds while it is on, so a file too big now
+    // can say it fits with the screen off; 0 without a screen.
+    void set_screen_gib(double screen_gib);
+    void replan(const Settings & settings);  // re-plan cached MarketFile headers without refetch
+    static std::vector<MarketFile> parse_tree(const std::string & json_body);
+    static std::vector<MarketJob>  jobs_for(const std::string & repo, const MarketFile & file, const std::string & dir);
     MarketView snapshot();
 
     void search(const std::string & query);
     void open_repo(int index);
     void plan_file(int repo, int file);  // reads its header (16 MiB range request)
     bool job(int repo, int file, const std::string & dir, MarketJob * out);
+    bool jobs(int repo, int file, const std::string & dir, std::vector<MarketJob> * out);
 
     // The queue. `free_gib`: room on the drive it goes to, or -1 when unknown
     // (the check is skipped). False, with the reason in the view's note, when
@@ -89,19 +117,27 @@ class Market {
 
   private:
     void run(std::atomic<bool> & flag, std::function<void()> job);
+    void ensure_worker();     // starts worker_thread_ if idle; never call while holding mutex_
     void worker();            // the download thread: the queue in order, one at a time
     bool fetch(Download & d); // one download to the end, retrying; false when stopped
     void save_queue();        // under mutex_
     std::mutex mutex_;
+    std::mutex thread_mu_;    // protects thread handles; always lock outside mutex_
     MarketView view_;
-    double     budget_gib_ = 0;
-    double     screen_gib_ = 0;
+    double      budget_gib_ = 0;
+    double      screen_gib_ = 0;  // PS5LM Voice
+    Settings    settings_;
+    std::string cache_dir_ = "/data/PS5LM/cache/prompts";
     std::atomic<bool> browsing_{ false };
-    struct PlanJob { std::string repo, file; uint64_t bytes = 0; };
+    struct PlanJob { std::string repo, file; uint64_t bytes = 0; uint64_t total_bytes = 0; };
     std::vector<PlanJob> plans_;           // fit checks asked for, newest last
     std::atomic<bool> planning_{ false };  // their thread runs
-    std::atomic<bool> working_{ false };  // the worker thread runs
-    std::atomic<int>  stop_{ 0 };         // 1 pause, 2 cancel the running download
+    std::atomic<bool> working_{ false };   // the worker thread runs
+    std::atomic<int>  stop_{ 0 };          // 1 pause, 2 cancel the running download
+    std::atomic<bool> shutting_down_{ false };
+    std::thread       browse_thread_;
+    std::thread       plan_thread_;
+    std::thread       worker_thread_;
 };
 
 }  // namespace ps5lm

@@ -2,11 +2,22 @@
 //   c++ -std=c++20 -O1 -Ithird_party/llama.cpp/vendor ps5/app/activity_test.cpp ps5/app/activity.cpp
 //       ps5/app/stats.cpp ps5/app/storage.cpp -o build/activity_test -pthread && build/activity_test
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "chat.hpp"
 #include "stats.hpp"
 
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+
+// PS5LM Voice: activity.cpp hands the Home chat's own requests to chat.cpp,
+// which this test does not link (it brings whisper.cpp and the microphone):
+// no chat engine here, so every request is another device's.
+namespace ps5lm {
+ChatEngine * chat_sink() { return nullptr; }
+bool chat_seq_of(const std::string &, uint32_t &) { return false; }
+void ChatEngine::on_text(uint32_t, const std::string &) {}
+void ChatEngine::on_end(uint32_t, int) {}
+}  // namespace ps5lm
 
 extern "C" {
 void ps5lm_activity_begin(int id, const char * method, const char * path, const char * remote, const char * body,

@@ -13,7 +13,7 @@ host model hands out a pattern instead of zeros. PROBE.md records the guest
 layout, committed memory, emulated-TLS cost and what a title reads about its
 CPUs.
 
-Backported to b83202be for PS5LM Lean from mihawk-99/PS5_PayloadSDK commit 8278ca5e9cd0b7b4a0611c4a85fc975073564bcc. Heap part only: src/dlmalloc/mspace.c, the host model and the heap test. Its shm, vrange, exec and probe changes are not taken.
+Backported to b83202be for PS5LM from mihawk-99/PS5_PayloadSDK commit 8278ca5e9cd0b7b4a0611c4a85fc975073564bcc. Heap part only: src/dlmalloc/mspace.c, the host model and the heap test. Its shm, vrange, exec and probe changes are not taken.
 ---
  platform/src/dlmalloc/mspace.c |  3 +++
  platform/tests/host_kernel.c   | 11 +++++++++--

@@ -27,6 +27,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -62,6 +63,7 @@
 #include "storage.hpp"
 #include "stats.hpp"
 #include "suggested.hpp"
+#include "usb_input.hpp"
 #include "version.hpp"
 
 #include "heap_info.hpp"
@@ -128,7 +130,26 @@ struct Files {
           llama_log(root + "/llama.log"), models(root + "/models") {}
 };
 Files g_files(kFullRoot);
-constexpr const char * kFleetWorker = "/data/PS5LM/fleet-worker.txt";  // fleet needs full storage
+constexpr const char * kFleetWorker    = "/data/PS5LM/fleet-worker.txt";  // fleet needs full storage
+std::string prompt_cache_dir() { return ps5lm::data_path("cache/prompts"); }
+
+void clear_prompt_cache_dir() {
+    std::error_code ec;
+    size_t          removed = 0;
+    for (const auto & e : std::filesystem::directory_iterator(prompt_cache_dir(), ec)) {
+        const std::string name = e.path().filename().string();
+        if (name.rfind("ps5lm_ckpt_", 0) == 0) {
+            std::error_code rm_ec;
+            if (std::filesystem::remove(e.path(), rm_ec)) {
+                ++removed;
+            }
+        }
+    }
+    if (removed > 0) {
+        ps5lm::log_line("prompt-cache: cleared %zu cached file%s (disk cache off)\n", removed,
+                        removed == 1 ? "" : "s");
+    }
+}
 // The file tools only: a title cannot start processes (no shell command).
 constexpr const char * kTools       = "read_file,write_file,edit_file,file_glob_search,grep_search,get_info";
 constexpr const char * kAssets      = "/app0/assets";
@@ -362,7 +383,7 @@ void log_memory(const char * when, bool devices = true, double trim_ms = -1) {
         appendf(line, "in use %.2f, ", heap.in_use / kGiB);
     }
     appendf(line, "peak %.2f)", heap.peak / kGiB);
-    // The log sink's own figures: how far behind /data fell (PS5LM Lean).
+    // The log sink's own figures: how far behind /data fell.
     const LogSinkStats sink = log_sink_stats();
     if (sink.running) {
         appendf(line, ", log %llu KiB written, %llu KiB dropped, slowest write %llu ms",
@@ -778,7 +799,8 @@ struct Models {
                 rows.push_back(row);
                 continue;
             }
-            const Plan p = plan_model(m, budget_gib, settings.ctx_cap, kv);
+            const Plan p = plan_model(m, budget_gib, settings.ctx_cap, kv, kPromptUbatchAuto,
+                                      settings.disk_cache.c_str(), settings.disk_cache_mib, prompt_cache_dir().c_str());
             const Preset * pre = find_preset(m);
             row.arch = m.arch;
             row.plan = p.why;
@@ -814,7 +836,8 @@ struct Models {
     // The arguments for a model: the planner's, or app-args.txt's verbatim.
     std::vector<std::string> args_for(const std::string & path, Live & model_part) {
         const ModelInfo m = read_model_info(path);
-        const Plan p = plan_model(m, budget_gib, settings.ctx_cap, kv_force());
+        const Plan p = plan_model(m, budget_gib, settings.ctx_cap, kv_force(), kPromptUbatchAuto,
+                                  settings.disk_cache.c_str(), settings.disk_cache_mib, prompt_cache_dir().c_str());
         const Preset * pre = find_preset(m);
         model_part.model_label = base_name(path);
         model_part.model_file  = path;
@@ -838,13 +861,15 @@ struct Models {
             args.push_back("--metrics");
         }
         // The browser chat's file tools, confined to the scratch folder by
-        // patches/0003 (LLAMA_TOOLS_ROOT) and working there by default.
+        // patches/0003 (LLAMA_TOOLS_ROOT) and working there by default. The
+        // server listens on the LAN without a key, and since d2bceda3d
+        // llama-server will not start tools there unless told it may (#122).
         if (settings.tools && std::find(args.begin(), args.end(), "--tools") == args.end()) {
             std::error_code ec;
             std::filesystem::create_directories(g_files.scratch, ec);
             setenv("LLAMA_TOOLS_ROOT", g_files.scratch.c_str(), 1);
             chdir(g_files.scratch.c_str());
-            args.insert(args.end(), { "--tools", kTools });
+            args.insert(args.end(), { "--tools", kTools, "--allow-unauthenticated-tools" });
         }
         for (const auto & a : args) {
             ps5lm::log_line("arg %s\n", a.c_str());
@@ -928,8 +953,8 @@ int main(int, char **) {
     g_files = Files(data_root());
     mkdir(data_root().c_str(), 0777);
     // stdout and stderr to a file the PC can fetch over FTP, through the log
-    // sink (log_sink.hpp, PS5LM Lean): a print never waits for /data. If the
-    // sink cannot start, both streams append to the file directly, as before.
+    // sink (log_sink.hpp): a print never waits for /data. If the sink cannot
+    // start, both streams append to the file directly, as before.
     std::string sink_why;
     const bool  sink = log_sink_start(g_files.log, &sink_why);
     ps5lm::log_line("version " PS5LM_VERSION "\n");
@@ -957,12 +982,13 @@ int main(int, char **) {
     setenv("HOME", data_root().c_str(), 0);
     setenv("LLAMA_CACHE", data_path("cache").c_str(), 0);
     // Driver and backend switches to measure with, one NAME=value a line in
-    // env.txt, set before the GPU opens; only the driver's, ggml's and llama's.
+    // env.txt, set before the GPU opens; only the driver's, ggml's, llama's and
+    // the app's own (PS5LM_SCREEN and PS5LM_WORKER_SCREEN, below).
     for (const auto & line : read_lines(g_files.env)) {
         const size_t eq = line.find('=');
         const std::string name = line.substr(0, eq == std::string::npos ? 0 : eq);
         bool known = false;
-        for (const char * prefix : { "RADV_", "MESA_", "ACO_", "GGML_", "LLAMA_" }) {
+        for (const char * prefix : { "RADV_", "MESA_", "ACO_", "GGML_", "LLAMA_", "PS5LM_" }) {
             known = known || name.rfind(prefix, 0) == 0;
         }
         if (known) {
@@ -995,7 +1021,16 @@ int main(int, char **) {
     // The TV keeps the system's picture of the app; notifications say when the
     // model is ready or failed, and the PC's request files still work.
     const std::vector<std::string> screen_txt = read_lines(data_path("screen.txt"));
-    const bool screen_on = screen_txt.empty() || screen_txt[0] != "off";
+    // Fleet worker or not, before the screen: a worker started with
+    // PS5LM_WORKER_SCREEN=off in env.txt opens no screen at all, and the app
+    // started with PS5LM_SCREEN=off neither (cobanov/PS5LM#109). Unlike
+    // screen.txt, Triangle does not bring that screen back.
+    const FleetWorkerConfig fleet = read_fleet_worker_config(kFleetWorker);
+    const bool worker = fleet.state == FleetWorkerConfig::enabled;
+    const char * screen_switch = getenv(worker ? "PS5LM_WORKER_SCREEN" : "PS5LM_SCREEN");
+    const bool headless = (worker || fleet.state == FleetWorkerConfig::disabled) && screen_switch &&
+                          std::strcmp(screen_switch, "off") == 0;
+    const bool screen_on = !headless && (screen_txt.empty() || screen_txt[0] != "off");
 
     // What the screen costs, measured at each start with the screen on (the
     // largest free block before the display opens and after its first frame)
@@ -1049,7 +1084,10 @@ int main(int, char **) {
         screen_up = false;
     };
     const size_t before_screen = largest_free_bytes();
-    if (!screen_on) {
+    if (headless) {
+        ps5lm::log_line(worker ? "fleet worker without a screen (PS5LM_WORKER_SCREEN=off)\n"
+                               : "no screen (PS5LM_SCREEN=off): the TV keeps the system's splash\n");
+    } else if (!screen_on) {
         ps5lm::log_line("screen off (screen.txt): no display, no dashboard\n");
     } else if (!(screen_up = screen_open())) {
         ps5lm::log_line("no display\n");
@@ -1103,7 +1141,12 @@ int main(int, char **) {
         splash_hidden = true;
     } else if (screen_on) {
         notify("PS5LM Voice: the screen did not open. The server answers on port 8081; app.log says why.");
-    } else {
+    } else if (headless && !worker) {
+        char text[128];
+        std::snprintf(text, sizeof(text), "PS5LM Voice: screen off (PS5LM_SCREEN in env.txt); the server answers on port %d",
+                      kPort);
+        notify(text);
+    } else if (!headless) {
         notify(screen_note);
     }
 
@@ -1112,12 +1155,40 @@ int main(int, char **) {
     // auto-load, downloads, or controller/file commands that could restart or
     // allocate memory behind the remote controller's back. Malformed config
     // stays here, with no listener and no fallback into normal model mode.
-    const FleetWorkerConfig fleet = read_fleet_worker_config(kFleetWorker);
     if (fleet.state != FleetWorkerConfig::disabled) {
+        // The weight cache, if env.txt asks for one: what cut-off writes left is
+        // removed and the rest kept to its size before the worker starts.
+        const RpcCache cache = rpc_cache_config(getenv("PS5LM_RPC_CACHE_GB"), "/data/PS5LM/rpc-cache");
+        const auto log_cache = [&](const RpcCacheUse & use, const char * when) {
+            ps5lm::log_line("fleet: weight cache %s: %.2f of %.0f GiB in %s, %llu files%s", when, use.bytes / 1073741824.0,
+                            cache.limit / 1073741824.0, cache.dir.c_str(), (unsigned long long) use.files,
+                            use.dropped ? "" : "\n");
+            if (use.dropped) {
+                std::printf(" (dropped %llu, %.2f GiB)\n", (unsigned long long) use.dropped, use.dropped_bytes / 1073741824.0);
+            }
+        };
+        if (!cache.error.empty()) {
+            ps5lm::log_line("fleet: %s\n", cache.error.c_str());
+        } else if (cache.dir.empty()) {
+            ps5lm::log_line("fleet: no weight cache (PS5LM_RPC_CACHE_GB in env.txt)\n");
+        } else if (fleet.state == FleetWorkerConfig::enabled) {
+            log_cache(prune_rpc_cache(cache, true), "at start");
+        }
+        // Parked state: on unless env.txt says PS5LM_PARK_GB=0. The RPC server
+        // keeps the folder to its size itself (it knows which key is in use).
+        const RpcPark park = rpc_park_config(getenv("PS5LM_PARK_GB"), "/data/PS5LM/park");
+        if (!park.error.empty()) {
+            ps5lm::log_line("fleet: %s\n", park.error.c_str());
+        } else if (park.dir.empty()) {
+            ps5lm::log_line("fleet: no parked state (PS5LM_PARK_GB=0 in env.txt)\n");
+        } else {
+            ps5lm::log_line("fleet: parked state in %s, up to %u GiB, now %.2f GiB\n", park.dir.c_str(), park.gib,
+                            folder_bytes(park.dir) / 1073741824.0);
+        }
         std::atomic<bool> stopped{ false };
         std::string worker_error = fleet.error;
         std::function<void()> worker = [&] {
-            worker_error = run_fleet_worker(fleet);
+            worker_error = run_fleet_worker(fleet, cache, park);
             std::printf("ps5lm-fleet: %s\n", worker_error.c_str());
             stopped.store(true, std::memory_order_release);
         };
@@ -1150,6 +1221,10 @@ int main(int, char **) {
         hui::ui::Feedback quiet;
         // Upstream's blocking API has no readiness callback: do not label this
         // as Ready. The host's successful RPC handshake verifies availability.
+        if (headless) {
+            ps5lm::log_line("fleet worker on %s, no screen: no authentication, isolated LAN only\n",
+                            fleet.endpoint.c_str());
+        }
         for (uint64_t n = 0;; ++n) {
             const bool failed = stopped.load(std::memory_order_acquire);
             dash.set_busy(failed ? "Fleet worker stopped" : "Experimental fleet RPC worker",
@@ -1165,9 +1240,55 @@ int main(int, char **) {
             } else {
                 sceKernelUsleep(16667);
             }
+            // Every 10 s: the heap's empty segments go back to the pool.
+            if (n % 600 == 300 && ps5lm::heap_can_trim()) {
+                ps5lm::heap_trim();
+                ps5lm::heap_figures();  // the dashboard's heap figure (stats.cpp)
+            }
+            if (n == 120 || (n % 60 == 30 && !take_request_file("/data/PS5LM/memory").empty())) {
+                // What the worker holds: once it has started, and when asked
+                // (fleet's memory request, with a model loaded by the host).
+                // The pool figures only; asking ggml here could race the worker.
+                log_memory(n == 120 ? "worker started" : "worker asked", false);
+            }
+            // The write path parked state takes, measured beside a running worker
+            // (scripts/ps5lm-app.sh bench-park [GiB]).
+            if (n % 60 == 40) {
+                if (std::string g = take_request_file("/data/PS5LM/bench-park"); !g.empty()) {
+                    std::thread(probe_park, g).detach();
+                }
+            }
+            // Every 30 s: what the host's loads saved goes over the limit until then.
+            if (n % 1800 == 900 && !cache.dir.empty() && !failed) {
+                const RpcCacheUse use = prune_rpc_cache(cache, false);
+                if (use.dropped) {
+                    log_cache(use, "kept to size");
+                }
+            }
             if (n % 60 == 0) {
                 quit_if_asked();  // Existing safe title-close path; not cancellation in a GPU call.
                 keep_awake(!failed);
+                // The control server (python3 -m fleet control) takes a console
+                // out of worker mode with its own request: forget the worker
+                // config and restart as the normal app, the way a model change
+                // restarts it (LoadExec on our own eboot.bin), so no one has to
+                // open PS5LM on the console again.
+                if (!take_request_file("/data/PS5LM/leave-worker").empty()) {
+                    unlink(kFleetWorker);
+                    ps5lm::log_line("fleet: leaving worker mode, restarting as the app\n");
+                    std::fflush(nullptr);
+                    log_sink_flush(1000);
+                    sceSystemServiceLoadExec("/app0/eboot.bin", nullptr);
+                }
+                // `unload`, as it restarts the app: here it restarts the worker,
+                // which reads env.txt again (its screen and cache settings) and
+                // gives back everything a host left allocated.
+                if (!take_request_file("/data/PS5LM/unload").empty()) {
+                    ps5lm::log_line("fleet: restarting the worker\n");
+                    std::fflush(nullptr);
+                    log_sink_flush(1000);
+                    sceSystemServiceLoadExec("/app0/eboot.bin", nullptr);
+                }
             }
         }
     }
@@ -1182,6 +1303,9 @@ int main(int, char **) {
     Models models;
     models.settings = load_settings(g_files.settings.c_str());
     models.screen_gib = screen_up ? screen_cost_gib : 0;  // PS5LM Lean: which models fit with it off
+    if (models.settings.disk_cache == "off") {
+        clear_prompt_cache_dir();
+    }
     // Without full storage, downloads go where the app can write.
     if (app_storage() && models.settings.download_dir.rfind(kFullRoot, 0) == 0) {
         models.settings.download_dir = g_files.models;
@@ -1311,13 +1435,17 @@ int main(int, char **) {
     hui::ps5::Pad pad;
     pad.open();
     hui::InputTracker tracker;
+    UsbInput usb_input;
     hui::audio::Mixer mixer;
     hui::ps5::AudioOut audio_out;
     hui::audio::SoundBank sounds;
     bool sound_started = false;
+    // Sound and USB/CEC input start with the first screen: without one there is
+    // no dashboard to make sounds or to steer.
     const auto start_sound = [&] {
         if (!sound_started) {
             sound_started = true;
+            usb_input.open();
             audio_out.start(mixer);
             sounds.load(sandbox_path(kAssets) + "/audio/sfx");
         }
@@ -1328,7 +1456,8 @@ int main(int, char **) {
 
     dash.set_busy("");
     Market    market;
-    market.start(models.budget_gib, models.screen_gib);
+    market.set_screen_gib(models.screen_gib);  // PS5LM Voice: "fits with the screen off" in Search
+    market.start(models.budget_gib, models.settings, prompt_cache_dir());
     int  saved_seen = 0;  // downloads finished, as last seen
     dash.set_settings(models.settings);
     dash.set_storage(!app_storage(), app_storage_size() / 1073741824.0, app_storage() && storage_choice().empty());
@@ -1349,28 +1478,32 @@ int main(int, char **) {
     bool was_serving = false;
     bool rescanning = false;
     uint64_t restart_at = 0;  // the frame to stop the model and restart on, or 0
-    // PS5LM Lean: a held Triangle brings the screen back when there is none;
+    // PS5LM Voice: a held Triangle brings the screen back when there is none;
     // any other button then gets a reminder of that, at most every 20 s.
     uint64_t closed_check_at = 0;
     int64_t  wake_since = 0, hint_at = 0, input_mute_until = 0;
-    // PS5LM Lean (lean.14): the sleep timer's last controller activity; a
+    // PS5LM Voice (lean.14): the sleep timer's last controller activity; a
     // screen the timer put to sleep (any button wakes it, and it is not
     // remembered); a wake asked for while a model loads, done once it is ready.
     int64_t  last_input_at = last;
     bool     screen_asleep = false, wake_pending = false;
-    // PS5LM Lean: the heap trim (heap_info.hpp), on by default where the heap
-    // can; the PC's request file "trim" turns it off and on, "memory each" adds
-    // a memory line after every request and after its trim.
+    // The heap trim (heap_info.hpp), on where the heap can; the PC's request
+    // file "trim" turns it off and on, and "memory each" adds a memory line
+    // after every request and after its trim.
     bool     trim_on = ps5lm::heap_can_trim(), memory_each = false, warmup_started = false;
     uint64_t trim_seen = 0, warm_in = 0, warm_out = 0;  // warm_*: the vision warm-up's tokens
-    int64_t  trim_due = 0, last_trim = last;
+    int64_t  trim_due = 0, last_trim = last, last_figures = last;
     for (uint64_t n = 0;; ++n) {
         const int64_t now = hui::sys::monotonic_us();
         const float dt = n == 0 ? 1.0f / 60.0f : std::min(0.05f, (float) (now - last) / 1e6f);
         last = now;
 
         const size_t count = pad.read(samples);
-        const hui::InputFrame input = tracker.update(std::span<const hui::PadSample>(samples, count), (uint64_t) now);
+        const hui::InputFrame pad_in = tracker.update(std::span<const hui::PadSample>(samples, count), (uint64_t) now);
+        const bool pad_active = pad_in.pressed != 0 || pad_in.nav != hui::Direction::none ||
+                                pad_in.stick_x != 0.0f || pad_in.stick_y != 0.0f;
+        const UsbFrame usb = screen_up ? usb_input.poll((uint64_t) now, dash.wants_text_input(), pad_active) : UsbFrame{};
+        const hui::InputFrame input = merge_input(pad_in, usb.actions);
         Live live = stats.snapshot();
         if (g_server_rc >= 0 && live.state != ServerState::failed && live.state != ServerState::no_model) {
             stats.set_state(ServerState::failed);
@@ -1388,7 +1521,7 @@ int main(int, char **) {
         }
         const bool serving = live.state == ServerState::ready || live.state == ServerState::generating;
         if (serving && !was_serving) {
-            notify(live.decision.empty() ? "PS5LM: ready, chat in a browser on this network" : "PS5LM Voice: ready for decisions at /v1/systemone");
+            notify(live.decision.empty() ? "PS5LM Voice: ready, chat in a browser on this network" : "PS5LM Voice: ready for decisions at /v1/systemone");
             log_memory("when ready");  // the weights, the cache and the compute buffers are all allocated by now
             // PS5LM Lean: the vision encoder's buffers sized once, at the cap (vision_warmup.hpp).
             if (!warmup_started) {
@@ -1431,13 +1564,18 @@ int main(int, char **) {
             const double ms = trim_on ? ps5lm::heap_trim() : -1;
             if (after_request && memory_each && ms >= 0) {
                 log_memory("after the trim", false, ms);
-            } else if (!after_request && ps5lm::heap_can_trim()) {
-                ps5lm::heap_figures();  // the dashboard's heap figure (stats.cpp), at most 10 s old
             }
             last_trim = now;
             if (after_request) {
                 trim_due = 0;
             }
+        }
+        // The dashboard's and the report's heap figure (stats.cpp), at most 10 s
+        // old: on a clock of its own, since requests ending under 10 s apart
+        // keep putting the periodic trim off.
+        if (ps5lm::heap_can_trim() && now - last_figures >= 10000000) {
+            ps5lm::heap_figures();
+            last_figures = now;
         }
         if (n % 30 == 0) {
             models.publish(stats);
@@ -1478,8 +1616,17 @@ int main(int, char **) {
                 }
             }
         }
-        if (screen_up) {  // without a screen, no dashboard to steer
-            dash.update(now < input_mute_until ? hui::InputFrame{} : in, dt, feedback);
+        // Without a screen the controller steers nothing: a press on a page
+        // nobody sees could load or unload a model. The PC's request files
+        // below still work. PS5LM Voice: right after a wake the buttons wait.
+        if (screen_up) {
+            const InputActivity activity{ pad_in.connected, pad_active, usb.keyboard_connected || usb.mouse_connected,
+                                          usb.keyboard_activity || usb.mouse_activity };
+            if (now < input_mute_until) {
+                dash.update(hui::InputFrame{}, dt, feedback, {}, {}, activity);
+            } else {
+                dash.update(in, dt, feedback, usb.text, usb.pointer, activity);
+            }
             for (const auto & cue : feedback.cues) {
                 if (!models.settings.sounds) {
                     break;
@@ -1574,7 +1721,7 @@ int main(int, char **) {
             dash.busy() || restart_at != 0) {
             last_input_at = now;
         }
-        if (!screen_up) {
+        if (!screen_up && !headless) {
             if (screen_asleep) {
                 // Asleep: any button wakes it (a deliberate off needs Triangle).
                 wake_any = in.pressed != 0 || in.nav != hui::Direction::none;
@@ -1731,8 +1878,13 @@ int main(int, char **) {
             const Settings was = models.settings;
             models.settings = dash.settings();
             save_settings(g_files.settings.c_str(), models.settings);
-            if (was.ctx_cap != models.settings.ctx_cap || was.kv_type != models.settings.kv_type) {
+            if (models.settings.disk_cache == "off" && models.running.empty()) {
+                clear_prompt_cache_dir();
+            }
+            if (was.ctx_cap != models.settings.ctx_cap || was.kv_type != models.settings.kv_type ||
+                was.disk_cache != models.settings.disk_cache || was.disk_cache_mib != models.settings.disk_cache_mib) {
                 models.rescan(stats);
+                market.replan(models.settings);
             }
             ps5lm::log_line("settings saved\n");
             // The server reads LLAMA_INTROSPECT only when it starts: restart with the
@@ -1764,9 +1916,9 @@ int main(int, char **) {
             case Dashboard::Request::market_open: market.open_repo(req.repo); break;
             case Dashboard::Request::market_plan: market.plan_file(req.repo, req.file); break;
             case Dashboard::Request::market_download: {
-                MarketJob job;
-                if (market.job(req.repo, req.file, req.path.empty() ? models.settings.download_dir : req.path, &job) &&
-                    !market.enqueue(job, free_gib(job.dir))) {
+                std::vector<MarketJob> jobs;
+                const std::string dir = req.path.empty() ? models.settings.download_dir : req.path;
+                if (market.jobs(req.repo, req.file, dir, &jobs) && !market.enqueue(jobs, free_gib(dir))) {
                     notify(("PS5LM Voice: " + market.snapshot().note).c_str());
                 }
                 break;
@@ -1777,7 +1929,7 @@ int main(int, char **) {
                 std::vector<MarketJob> jobs;
                 for (const SuggestedFile * f : { &s.model, &s.mmproj }) {
                     if (f->file) {
-                        jobs.push_back({ s.repo, f->file, f->sha256, dir, f->bytes, f->save_as ? f->save_as : "" });
+                        jobs.push_back({ s.repo, f->file, f->sha256, dir, f->bytes, f->save_as ? f->save_as : "", s.revision });
                     }
                 }
                 if (!market.enqueue(jobs, free_gib(dir))) {
@@ -1792,11 +1944,11 @@ int main(int, char **) {
             case Dashboard::Request::market_download_unload: {
                 // Unload by restarting (as the library does); the queue,
                 // saved to disk, starts the download in the new process.
-                MarketJob job;
-                if (market.job(req.repo, req.file, req.path.empty() ? models.settings.download_dir : req.path, &job) &&
-                    market.enqueue(job, free_gib(job.dir))) {
+                std::vector<MarketJob> jobs;
+                const std::string dir = req.path.empty() ? models.settings.download_dir : req.path;
+                if (market.jobs(req.repo, req.file, dir, &jobs) && market.enqueue(jobs, free_gib(dir))) {
                     std::ofstream(g_files.choice) << "none\n";
-                    ps5lm::log_line("restarting to download %s/%s without a model\n", job.repo.c_str(), job.file.c_str());
+                    ps5lm::log_line("restarting to download %s/%s without a model\n", jobs[0].repo.c_str(), jobs[0].file.c_str());
                     dash.set_busy("Unloading " + base_name(models.running), "The app restarts without it, then the download starts");
                     restart_at = n + 3;
                 }
@@ -1856,17 +2008,19 @@ int main(int, char **) {
                 std::thread(probe_fetch, u).detach();
             } else if (!take_request_file(data_path("bench-write")).empty()) {
                 std::thread(probe_write).detach();
+            } else if (std::string g = take_request_file(data_path("bench-park")); !g.empty()) {
+                std::thread(probe_park, g).detach();
             } else if (std::string m = take_request_file(data_path("memory")); !m.empty()) {
                 if (m == "each" || m == "off") {
-                    // PS5LM Lean: a line after every request and after its trim, or no more.
+                    // A line after every request and after its trim, or no more.
                     memory_each = m == "each";
                     ps5lm::log_line("memory lines after each request: %s\n", memory_each ? "on" : "off");
                 } else {
                     log_memory("asked");  // scripts/bench-ubatch.py: what a prompt left allocated
                 }
             } else if (std::string t = take_request_file(data_path("trim")); !t.empty()) {
-                // PS5LM Lean: "off" or "on" for the trim after each request and
-                // every 10 s; anything else trims now, between two memory lines.
+                // "on" or "off" for the trim after each request and every 10 s;
+                // anything else trims now, between two memory lines.
                 if (t == "on" || t == "off") {
                     trim_on = t == "on" && ps5lm::heap_can_trim();
                     ps5lm::log_line("heap trim after each request and every 10 s: %s%s\n", trim_on ? "on" : "off",
@@ -1959,7 +2113,7 @@ int main(int, char **) {
             }
             display.swap();  // paces the loop at the TV's 60 Hz
         } else {
-            sceKernelUsleep(16667);
+            sceKernelUsleep(16667);  // the same pace without a screen
         }
         if (n % 60 == 0) {
             quit_if_asked();

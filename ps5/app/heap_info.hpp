@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-// PS5LM Lean: the title heap (the payload SDK's ps5platform/heap.h) as the app
+// The title heap (the payload SDK's ps5platform/heap.h) as the app
 // sees it, and its trim. Only heap_info.cpp includes the SDK's header, so the
 // struct the heap fills is always the one it was built with: patches/sdk adds
 // a field to it.
@@ -46,12 +46,13 @@ double heap_trim();
 // follows each request, and the memory line says how many are in flight.
 void     heap_request_begun();
 void     heap_request_ended();
+
+// PS5LM Voice: dlmalloc's threshold above which a block gets a mapping of its
+// own, given back the moment it is freed (heap.txt, read before the model
+// loads). False when refused.
+bool heap_set_mmap_threshold(size_t bytes);
 uint64_t heap_requests_ended();
 int      heap_requests_in_flight();
 
-// dlmalloc's threshold above which a block gets a mapping of its own, given
-// back the moment it is freed (heap.txt, read before the model loads). False
-// when refused.
-bool heap_set_mmap_threshold(size_t bytes);
 
 }  // namespace ps5lm

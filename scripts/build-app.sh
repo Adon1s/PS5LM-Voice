@@ -12,6 +12,7 @@
 #   PS5LM_PREBUILT_UI=OFF ...       omit the optional downloaded browser UI
 # CMAKE_BUILD_PARALLEL_LEVEL also bounds the native dashboard compilers.
 set -euo pipefail
+export LC_ALL=C
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 vk=${PS5_VULKAN_ROOT:-$root/.deps/src/PS5_Vulkan}
@@ -32,18 +33,25 @@ param="$sce_sys/param.json"
 for f in "$archive" "$tool" "$vk/runtime/libc.prx" "$sdk/bin/prospero-lld" "$glsdk/lib/libPS5OpenGL.a"; do
     [ -e "$f" ] || { echo "build-app: missing $f" >&2; exit 2; }
 done
+# patches/mesa is applied by hand, not here. Without 0010 a blocked write of the
+# driver's statistics line stops generation, so refuse an archive built without it.
+if ! grep -aq RADV_PS5_SUBMIT_STATS "$archive"; then
+    echo "build-app: $archive lacks patches/mesa/0010; rebuild RADV as patches/mesa/README.md says" >&2
+    exit 2
+fi
 export PS5_PAYLOAD_SDK="$sdk" PS5_VULKAN_ROOT="$vk"
 
 # radv-link.sh takes Clang's builtins from <resource dir>/lib/linux/, where
 # Debian and Arch put them; Fedora keeps them under the target triple. A clang
 # that reports a resource dir with that layout covers both.
-builtins=$(clang --print-file-name=libclang_rt.builtins.a)
-[ -f "$builtins" ] || builtins="$(clang --print-resource-dir)/lib/linux/libclang_rt.builtins-x86_64.a"
+host_clang=${PS5_CLANG:-clang}
+builtins=$("$host_clang" --print-file-name=libclang_rt.builtins.a)
+[ -f "$builtins" ] || builtins="$("$host_clang" --print-resource-dir)/lib/linux/libclang_rt.builtins-x86_64.a"
 shim="$root/.deps/clang-shim"
 mkdir -p "$shim/resource/lib/linux"
 ln -sf "$builtins" "$shim/resource/lib/linux/libclang_rt.builtins-x86_64.a"
-printf '#!/bin/sh\n[ "$1" = --print-resource-dir ] && { echo "%s"; exit 0; }\nexec clang "$@"\n' \
-    "$shim/resource" > "$shim/clang"
+printf '#!/bin/sh\n[ "$1" = --print-resource-dir ] && { echo "%s"; exit 0; }\nexec "%s" "$@"\n' \
+    "$shim/resource" "$host_clang" > "$shim/clang"
 chmod +x "$shim/clang"
 
 # The Vulkan and SPIR-V headers, copied out of the host's /usr/include so the
@@ -62,17 +70,13 @@ fi
 # The PS5 changes to llama.cpp (patches/), as scripts/build-llama.sh applies them,
 # then patches/fleet for the RPC worker (docs/FLEET.md), the same set the fleet
 # host build applies.
-for p in "$root"/patches/*.patch "$root"/patches/fleet/*.patch; do
-    git -C "$llama" apply --reverse --check "$p" 2>/dev/null || git -C "$llama" apply "$p"
-done
+"$root/scripts/apply-patches.sh" "$llama" "$root"/patches/*.patch "$root"/patches/fleet/*.patch
 
 # ftpsrv (drakmor's 1.16-ng-stable), PS5LM's copy: a payload the app sends to
 # elfldr when no ftpsrv answers (connect_ftp_writer in ps5/app/ftp_writer.hpp).
 # Payloads write to /data at full speed, the title does not after 2.2 GB.
 # patches/ftpsrv puts it on 127.0.0.1:2123 only, as ps5lm-ftpsrv.
-for p in "$root"/patches/ftpsrv/*.patch; do
-    git -C "$ftpsrv" apply --reverse --check "$p" 2>/dev/null || git -C "$ftpsrv" apply "$p"
-done
+"$root/scripts/apply-patches.sh" "$ftpsrv" "$root"/patches/ftpsrv/*.patch
 mkdir -p "$out/ftpsrv"
 make -C "$ftpsrv" -f Makefile.ps5 PS5_PAYLOAD_SDK="$sdk" ELF="$out/ftpsrv/ps5lm-ftpsrv.elf" > "$out/ftpsrv.build.log" 2>&1 ||
     { tail -30 "$out/ftpsrv.build.log" >&2; exit 1; }
@@ -88,7 +92,7 @@ cmake -S "$llama" -B "$out/llama" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$cxxflags" \
     -DBUILD_SHARED_LIBS=OFF -DGGML_BACKEND_DL=OFF -DGGML_NATIVE=OFF -DGGML_CPU_ALL_VARIANTS=OFF \
-    -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_AVX512=OFF \
+    -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_AVX512=OFF \
     -DGGML_OPENMP=OFF -DGGML_CCACHE=OFF -DGGML_VULKAN=ON -DGGML_RPC=ON -DGGML_RPC_RDMA=OFF \
     -DVulkan_INCLUDE_DIR="$headers/include" -DVulkan_LIBRARY="$archive" \
     -DVulkan_GLSLC_EXECUTABLE="$(command -v glslc)" -DSPIRV-Headers_DIR="$headers/cmake" \
@@ -104,8 +108,8 @@ cmake --build "$out/llama" --target llama-server-impl
 obj="$out/obj"
 mkdir -p "$obj" "$out/stubs"
 
-# PS5LM Lean: the title heap with the SDK fork's later fixes (patches/sdk, see
-# its README.md): segments that never join, so freed ones go back to the pool,
+# The title heap with the SDK author's later fixes (patches/sdk, see its
+# README.md): segments that never join, so a freed one goes back to the pool,
 # and ps5_heap_trim. The pinned SDK is exported, patched and its two heap
 # objects compiled here, into an archive linked ahead of libps5platform.a; the
 # pinned checkout and the shared SDK cache stay as pinned.
@@ -134,7 +138,8 @@ if [ -e "${sdk_patches[0]}" ]; then
     heap_lib=("$heap/libps5lm_heap.a")
     heap_link=(--why-extract="$out/why-extract.txt")
 fi
-cxx() { "$root/ps5/app/ps5cxx" -std=c++17 -O2 -ffunction-sections -fdata-sections "${heap_cflags[@]}" "$@"; }
+# -target x86_64-sie-ps5 already enables -target-cpu znver2 (AVX2/SSE4.2/CRC32/PCLMUL/BMI2).
+cxx() { "$root/ps5/app/ps5cxx" -std=c++17 -O3 -ffunction-sections -fdata-sections "${heap_cflags[@]}" "$@"; }
 cxx -std=c++20 -fexceptions -fcxx-exceptions -frtti -I "$headers/include" -I "$llama/ggml/include" -I "$root/third_party/ps5-homebrew-ui/src" \
     -I "$glsdk/include" -DGL_GLEXT_PROTOTYPES=1 \
     -c "$root/ps5/app/main.cpp" -o "$obj/main.o"
@@ -150,9 +155,12 @@ cxx -std=c++20 -fexceptions -fcxx-exceptions -c "$root/ps5/app/mic_probe.cpp" -o
 cxx -std=c++20 -fexceptions -fcxx-exceptions -c "$root/ps5/app/fetch.cpp" -o "$obj/fetch.o"
 cxx -std=c++20 -fexceptions -fcxx-exceptions -I "$llama/vendor" -c "$root/ps5/app/market.cpp" -o "$obj/market.o"
 cxx -std=c++20 -fexceptions -fcxx-exceptions -c "$root/ps5/app/ftp_writer.cpp" -o "$obj/ftp_writer.o"
+cxx -std=c++20 -fexceptions -fcxx-exceptions -c "$root/ps5/app/rpc_cache_writer.cpp" -o "$obj/rpc_cache_writer.o"
+cxx -std=c++20 -fexceptions -fcxx-exceptions -c "$root/ps5/app/rpc_park_writer.cpp" -o "$obj/rpc_park_writer.o"
 cxx -std=c++20 -fexceptions -fcxx-exceptions -c "$root/ps5/app/heap_info.cpp" -o "$obj/heap_info.o"
+cxx -std=c++20 -fexceptions -fcxx-exceptions -c "$root/ps5/app/prompt_cache_writer.cpp" -o "$obj/prompt_cache_writer.o"
 cxx -std=c++20 -fexceptions -fcxx-exceptions -c "$root/ps5/app/vision_warmup.cpp" -o "$obj/vision_warmup.o"
-# PS5LM Lean: speech-to-text. whisper.cpp's own source, compiled against the ggml
+# PS5LM Voice: speech-to-text. whisper.cpp's own source, compiled against the ggml
 # llama.cpp brings (whisper's copy of ggml is the same library, one minor
 # version older): the title holds one ggml. CPU only (ps5/app/stt.cpp). The
 # source is copied out of the pinned submodule and patches/whisper applied to
@@ -171,11 +179,11 @@ cxx -std=c++17 "${whisper_flags[@]}" -c "$wsrc/src/whisper.cpp" -o "$obj/whisper
 cxx -std=c++17 "${whisper_flags[@]}" -c "$wsrc/src/aneforge/whisper-aneforge.cpp" -o "$obj/whisper_aneforge.o"
 cxx -std=c++20 -fexceptions -fcxx-exceptions -I "$wsrc/include" -I "$llama/ggml/include" -c "$root/ps5/app/stt.cpp" -o "$obj/stt.o"
 cxx -std=c++20 -fexceptions -fcxx-exceptions -c "$root/ps5/app/stt_audio.cpp" -o "$obj/stt_audio.o"
-# PS5LM Lean: the Home chat's engine (history sent as messages, push-to-talk).
+# PS5LM Voice: the Home chat's engine (history sent as messages, push-to-talk).
 cxx -std=c++20 -fexceptions -fcxx-exceptions -I "$llama/vendor" -c "$root/ps5/app/chat.cpp" -o "$obj/chat.o"
 cxx -std=c++20 -fexceptions -fcxx-exceptions -c "$root/ps5/app/chat_history.cpp" -o "$obj/chat_history.o"
 cxx -std=c++20 -fexceptions -fcxx-exceptions -I "$llama/vendor" -I "$root/ps5/app" -I "$root/third_party/ps5-homebrew-ui/src" -c "$root/ps5/app/activity.cpp" -o "$obj/activity.o"
-"$root/ps5/app/ps5cc" -O2 -I "$llama/vendor/hash" -c "$llama/vendor/hash/sha256/sha256.c" -o "$obj/sha256.o"
+"$root/ps5/app/ps5cc" -O3 -I "$llama/vendor/hash" -c "$llama/vendor/hash/sha256/sha256.c" -o "$obj/sha256.o"
 "$root/ps5/app/ps5cc" -O2 -c "$root/ps5/app/compat_app.c" -o "$obj/compat_app.o"
 # In an archive, so --exclude-libs keeps them local: a stub module defines some
 # of the same names, and lld would otherwise export ours to interpose them,
@@ -239,7 +247,7 @@ done
 for pid in "${kit_pending[@]}"; do wait "$pid"; done
 rm -f "$obj/libps5lm_kit.a"
 "$sdk/bin/llvm-ar" rcs "$obj/libps5lm_kit.a" "${kit_objects[@]}"
-for src in display dashboard stats; do
+for src in display dashboard stats usb_input; do
     cxx -fexceptions -fcxx-exceptions "${kitflags[@]}" -c "$root/ps5/app/$src.cpp" -o "$obj/$src.o"
 done
 
@@ -259,7 +267,7 @@ for lib in libSceAgc libSceAgcDriver; do
     "$root/ps5/app/ps5cc" -O2 -fPIC -c "$stub_c" -o "$obj/${lib}_stub.o"
     "$sdk/bin/prospero-lld" --shared -soname "$lib.prx" -o "$out/stubs/$lib.so" "$obj/${lib}_stub.o"
 done
-# PS5LM Lean, probe/mic: the console's audio input, libSceAudioIn. The payload
+# PS5LM Voice, probe/mic: the console's audio input, libSceAudioIn. The payload
 # SDK ships no stub for it; this one names the imports ps5/app/mic_probe.cpp
 # makes (the console's own module exports them, checked by NID 2026-11-11).
 stub_c="$out/stubs/libSceAudioIn.c"
@@ -270,6 +278,31 @@ done
 "$root/ps5/app/ps5cc" -O2 -fPIC -c "$stub_c" -o "$obj/libSceAudioIn_stub.o"
 "$sdk/bin/prospero-lld" --shared -soname libSceAudioIn.sprx -o "$out/stubs/libSceAudioIn.so" "$obj/libSceAudioIn_stub.o"
 
+# AMPR (hardware SSD APR DMA) comes from libSceAmpr.prx.
+cat > "$out/stubs/libSceAmpr.c" <<'AMPR_EOF'
+#include <stdint.h>
+int sceAmprCommandBufferConstructor(void *cb) { (void)cb; return -1; }
+int sceAmprCommandBufferReset(void *cb) { (void)cb; return -1; }
+int sceAmprCommandBufferSetBuffer(void *cb, void *mem, uint32_t size) { (void)cb; (void)mem; (void)size; return -1; }
+uint32_t sceAmprCommandBufferGetCurrentOffset(void *cb) { (void)cb; return 0; }
+int sceAmprAprCommandBufferConstructor(void *cb, void *map, void *sg) { (void)cb; (void)map; (void)sg; return -1; }
+int sceAmprAprCommandBufferReadFile(void *cb, void *map, void *sg, uint32_t id, void *dst, uint64_t size, uint64_t off) {
+    (void)cb; (void)map; (void)sg; (void)id; (void)dst; (void)size; (void)off; return -1;
+}
+AMPR_EOF
+"$root/ps5/app/ps5cc" -O2 -fPIC -c "$out/stubs/libSceAmpr.c" -o "$obj/libSceAmpr_stub.o"
+"$sdk/bin/prospero-lld" --shared -soname "libSceAmpr.prx" -o "$out/stubs/libSceAmpr.so" "$obj/libSceAmpr_stub.o"
+
+# libSceMouse is not shipped in the payload SDK's stub directory.
+cat > "$out/stubs/libSceMouse.c" <<'EOF'
+void sceMouseInit(void) {}
+void sceMouseOpen(void) {}
+void sceMouseClose(void) {}
+void sceMouseRead(void) {}
+EOF
+"$root/ps5/app/ps5cc" -O2 -fPIC -c "$out/stubs/libSceMouse.c" -o "$obj/libSceMouse_stub.o"
+"$sdk/bin/prospero-lld" --shared -soname "libSceMouse.prx" -o "$out/stubs/libSceMouse.so" "$obj/libSceMouse_stub.o"
+
 # shellcheck source=/dev/null
 source "$vk/tools/radv-link.sh"
 PS5_CLANG="$shim/clang" radv_link_recipe "$vk" "$sdk" "$archive" || exit 2
@@ -278,18 +311,24 @@ flags=()
 for f in "${radv_link_flags[@]}"; do
     case $f in --defsym=getaddrinfo=*|--defsym=freeaddrinfo=*) ;; *) flags+=("$f") ;; esac
 done
-# PS5LM Lean: prints to stdout and stderr go to ps5/app/log_sink.cpp, which
-# never waits for storage (a title may not dup2 over its streams).
+# Prints to stdout and stderr go to ps5/app/log_sink.cpp, which never waits
+# for storage (a title may not dup2 over its streams, and the console's libc
+# has no funopen). abort() writes the ring out first, so a crash keeps its reason.
 log_wraps=()
-for f in printf fprintf vprintf vfprintf puts fputs fputc putc putchar fwrite; do log_wraps+=("--wrap=$f"); done
+for f in printf fprintf vprintf vfprintf puts fputs fputc putc putchar fwrite abort; do log_wraps+=("--wrap=$f"); done
 radv_link_flags=("${flags[@]}" --wrap=sceAgcInit "${log_wraps[@]}")
+# llama.cpp moved the embedded UI from tools/ui to ui/apps/chat; drop any stale
+# build archive from an older tree so it cannot shadow ui/apps/chat/libllama-ui.a.
+[ -d "$llama/tools/ui" ] || rm -rf -- "$out/llama/tools/ui"
+# Note: --gc-sections is omitted on prospero-lld so RADV's weak dispatch table
+# (--whole-archive libvulkan_radeon.ps5.a) and ps5-pie.ld's unKEEPed tables stay intact.
 mapfile -t libs < <(find "$out/llama" -name '*.a' | sort)
 "$sdk/bin/prospero-lld" "${radv_linker_script[@]}" --eh-frame-hdr "${radv_link_flags[@]}" \
     --version-script "$vk/tooling/native/app-symbols.map" --exclude-libs=ALL "${heap_link[@]}" \
     -e _start -o "$out/llvm-pie.elf" \
-    "$obj/app_crt.o" "$obj/app_cpp_runtime.o" "$obj/main.o" "$obj/display.o" "$obj/model_plan.o" "$obj/fleet_worker.o" "$obj/settings.o" "$obj/report.o" "$obj/storage.o" "$obj/log_sink.o" "$obj/probes.o" "$obj/mic_probe.o" "$obj/stt.o" "$obj/stt_audio.o" "$obj/chat.o" "$obj/chat_history.o" "$obj/whisper.o" "$obj/whisper_aneforge.o" "$obj/fetch.o" "$obj/market.o" "$obj/ftp_writer.o" "$obj/heap_info.o" "$obj/vision_warmup.o" "$obj/activity.o" "$obj/sha256.o" "$obj/dashboard.o" "$obj/stats.o" \
+    "$obj/app_crt.o" "$obj/app_cpp_runtime.o" "$obj/main.o" "$obj/display.o" "$obj/model_plan.o" "$obj/fleet_worker.o" "$obj/settings.o" "$obj/report.o" "$obj/storage.o" "$obj/log_sink.o" "$obj/probes.o" "$obj/mic_probe.o" "$obj/stt.o" "$obj/stt_audio.o" "$obj/chat.o" "$obj/chat_history.o" "$obj/whisper.o" "$obj/whisper_aneforge.o" "$obj/fetch.o" "$obj/market.o" "$obj/ftp_writer.o" "$obj/rpc_cache_writer.o" "$obj/rpc_park_writer.o" "$obj/prompt_cache_writer.o" "$obj/heap_info.o" "$obj/vision_warmup.o" "$obj/activity.o" "$obj/sha256.o" "$obj/dashboard.o" "$obj/stats.o" "$obj/usb_input.o" \
     --start-group "${libs[@]}" "$obj/libps5lm_kit.a" "$obj/libps5app_compat.a" "${heap_lib[@]}" "$out/gl/libps5lm_gl.a" --end-group \
-    "$out/stubs/libSceAgc.so" "$out/stubs/libSceAgcDriver.so" "$out/stubs/libSceAudioIn.so" \
+    "$out/stubs/libSceAgc.so" "$out/stubs/libSceAgcDriver.so" "$out/stubs/libSceAmpr.so" "$out/stubs/libSceMouse.so" "$out/stubs/libSceAudioIn.so" \
     "${radv_link_inputs[@]}" \
     --as-needed "$sdk"/target/lib/*.so
 # The heap came from patches/sdk, not the stock archive: lld takes the first
@@ -305,7 +344,8 @@ if [ ${#heap_lib[@]} -gt 0 ]; then
 fi
 "$tool" link --in "$out/llvm-pie.elf" --out "$out/eboot.elf" \
     --stub-dir "$sdk/target/lib" --stub "$out/stubs/libSceAgc.so" \
-    --stub "$out/stubs/libSceAgcDriver.so" --stub "$out/stubs/libSceAudioIn.so" --module-sdk 0x02000009 \
+    --stub "$out/stubs/libSceAgcDriver.so" --stub "$out/stubs/libSceAmpr.so" \
+    --stub "$out/stubs/libSceMouse.so" --stub "$out/stubs/libSceAudioIn.so" --module-sdk 0x02000009 \
     --companion-sdk 0x08050001 --file-name eboot.elf
 
 title_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["titleId"])' "$param")
@@ -315,7 +355,8 @@ PS5_PAYLOAD_SDK="$sdk" "$sdk/bin/prospero-clang" -Wall -Werror -O2 -DTITLE_ID="\
 app="$out/title/$title_id"
 rm -rf -- "$app"
 mkdir -p "$app/sce_sys" "$app/sce_module"
-"$tool" self --sign --in "$out/eboot.elf" --out "$app/eboot.bin" --magic 0x1D3D154F
+"$tool" self --sign --in "$out/eboot.elf" --out "$app/eboot.bin" --magic "${PS5LM_SELF_MAGIC:-0x1D3D154F}"
+"$tool" self --sign --in "$out/eboot.elf" --out "$out/eboot-ppr.bin" --magic 0xEEF51454
 cp "$param" "$app/sce_sys/param.json"
 # The home screen backgrounds (3840x2160 BC7 DDS) are made from source/background.png
 # (scripts/render-artwork.sh renders it from the SVG) by PS5_Vulkan's asset tools,
@@ -358,7 +399,7 @@ cp "$out/ftpsrv/ps5lm-ftpsrv.elf" "$app/payloads/ps5lm-ftpsrv.elf"
 cp "$ftpsrv/LICENSE" "$app/payloads/ps5lm-ftpsrv-LICENSE.txt"
 printf '%s\n' "ftpsrv by John Törnblom and drakmor, GPL-3.0-or-later: https://github.com/drakmor/ftpsrv" \
     "Source: https://github.com/drakmor/ftpsrv/tree/$(git -C "$ftpsrv" rev-parse HEAD) (1.16-ng-stable)," \
-    "with PS5LM's patches/ftpsrv/0001-loopback-only-for-ps5lm.patch: 127.0.0.1:2123 only, as ps5lm-ftpsrv." \
+    "with PS5LM's patches/ftpsrv/ (0001: 127.0.0.1:2123 only; 0002: 4 MiB STOR coalesce; 0003: async 2x4 MiB STOR & sockbuf ladder; 0004: SITE PS5W stream)." \
     > "$app/payloads/ps5lm-ftpsrv-NOTICE.txt"
 "$tool" self --inspect --file "$app/eboot.bin" > /dev/null
 echo "build-app: $app ($(stat -c %s "$app/eboot.bin") bytes)"

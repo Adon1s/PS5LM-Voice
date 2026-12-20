@@ -227,7 +227,7 @@ extern "C" {
 void ps5lm_activity_begin(int id, const char * method, const char * path, const char * remote, const char * body,
                           size_t body_len) {
     (void) method;
-    ps5lm::heap_request_begun();  // PS5LM Lean: counted before any early return
+    ps5lm::heap_request_begun();  // counted before any early return
     if (!g_sink) {
         return;
     }
@@ -303,8 +303,8 @@ void ps5lm_activity_data(int id, const char * data, size_t len) {
 }
 
 void ps5lm_activity_end(int id, int status) {
-    // PS5LM Lean: the main loop trims the heap 0.25 s after this, once the
-    // request's response and the slot's buffers are freed (heap_info.hpp).
+    // The main loop trims the heap 0.25 s after this, once the request's
+    // response and the slot's buffers are freed (heap_info.hpp).
     ps5lm::heap_request_ended();
     uint32_t chat_seq = 0;
     {

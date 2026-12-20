@@ -14,6 +14,7 @@
 #include "market.hpp"
 #include "settings.hpp"
 #include "stats.hpp"
+#include "usb_input.hpp"
 
 #include "core/input.hpp"
 #include "core/tween.hpp"
@@ -22,6 +23,7 @@
 #include "ui/components/input_prompt.hpp"
 #include "ui/feedback.hpp"
 #include "ui/fonts.hpp"
+#include "ui/glyphs.hpp"
 #include "ui/motion.hpp"
 
 #include <string>
@@ -95,9 +97,13 @@ class Dashboard {
         report_busy_ = busy;
         report_status_ = std::move(status);
     }
-    int  page() const { return page_; }
-    void update(const hui::InputFrame & input, float dt, hui::ui::Feedback & feedback);
-    void draw(DashboardFrame & frame) const;
+    int       page() const { return page_; }
+    bool      wants_text_input() const { return prompt_.is_open() && !busy(); }
+    InputMode input_mode() const { return input_mode_; }
+    void      update(const hui::InputFrame & input, float dt, hui::ui::Feedback & feedback,
+                     const TextInput & text = {}, const PointerInput & pointer = {},
+                     const InputActivity & activity = {});
+    void      draw(DashboardFrame & frame) const;
 
     // What the user asked for, once: load or unload a model, or the settings
     // changed (read them with settings()).
@@ -136,12 +142,15 @@ class Dashboard {
     void update_settings(const hui::InputFrame & input, hui::ui::Feedback & feedback);
     void update_picker(const hui::InputFrame & input, hui::ui::Feedback & feedback);
     void update_logs(const hui::InputFrame & input, hui::ui::Feedback & feedback);
+    void update_prompt_text(const TextInput & text, hui::ui::Feedback & feedback);
+    void handle_pointer(const PointerInput & pointer, hui::InputFrame * input, hui::ui::Feedback & feedback);
     void start_download(hui::ui::Feedback & feedback);
     void refilter_logs();
     const std::vector<std::string> & log_view() const { return log_llama_ ? llama_view_ : app_view_; }
 
     void draw_status(hui::gfx::DrawList & list) const;
     void draw_dock(hui::gfx::DrawList & list) const;
+    void draw_cursor(hui::gfx::DrawList & list) const;
     void draw_home(hui::gfx::DrawList & list) const;
     void draw_requests(hui::gfx::DrawList & list, const hui::gfx::Rect & panel) const;
     void draw_feed(hui::gfx::DrawList & list, float x, float w, float top, float bottom, bool self = false) const;
@@ -174,7 +183,7 @@ class Dashboard {
     void draw_busy(hui::gfx::DrawList & list) const;
     void draw_hints(hui::gfx::DrawList & list) const;
 
-    // PS5LM Lean: the screen-off question, the countdown after it, and the
+    // PS5LM Voice: the screen-off question, the countdown after it, and the
     // memory bar that shows the screen's share.
     enum class ScreenAsk { none, off, off_reload, load, load_images, sleep };
     void ask_screen_off(ScreenAsk what, std::string model, hui::ui::Feedback & feedback);
@@ -184,6 +193,15 @@ class Dashboard {
     void draw_memory(hui::gfx::DrawList & list, float x, float y, float w) const;
     std::string screen_mb() const;  // "370 MB"
     float wake_line(hui::gfx::DrawList & list, float x, float y, float size, hui::gfx::Color c, bool center) const;
+    struct ActionHint {
+        hui::ui::Hint hint;
+        hui::Action   action = hui::Action::count;
+    };
+    std::vector<ActionHint> current_hints() const;
+    void draw_action_hints(hui::gfx::DrawList & list, const hui::ui::Hint * hints, int count, float right_x,
+                           const hui::ui::HintLayout & layout) const;
+    int  hit_action_hints(float px, float py, const hui::ui::Hint * hints, int count, float right_x,
+                          const hui::ui::HintLayout & layout) const;
 
     const hui::ui::Fonts & fonts_;
     Live        live_;
@@ -265,6 +283,9 @@ class Dashboard {
     bool  log_llama_ = false;
     bool  log_errors_ = false;
     int   log_scroll_ = 0;          // lines up from the newest
+
+    InputMode    input_mode_ = InputMode::controller;
+    PointerInput pointer_{};
 };
 
 }  // namespace ps5lm

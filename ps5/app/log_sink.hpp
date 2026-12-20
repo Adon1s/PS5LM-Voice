@@ -8,7 +8,7 @@
 namespace ps5lm {
 
 // Prints to stdout and stderr through a memory ring, and one thread of the
-// sink's own that writes them to the log file (PS5LM Lean).
+// sink's own that writes them to the log file.
 //
 // Stock PS5LM points both streams at app.log on /data, stderr unbuffered. The
 // console sometimes makes a title's write to /data wait for seconds (#41;

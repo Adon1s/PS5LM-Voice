@@ -8,7 +8,7 @@ Use pthread locks for dlmalloc and sleeping waits for arena initialization, prev
 
 Verified: make -C platform test (318 checks plus directory and fragmented-memory tests), PS5 cross-build. Loopback tests require network access.
 
-Backported to b83202be for PS5LM Lean from mihawk-99/PS5_PayloadSDK commit 3752be7e7812713e01fbe998d92952cd7b559f7f. Heap part only: src/dlmalloc/mspace.c and src/heap.c. Its memory.h, memory.c and test are not taken.
+Backported to b83202be for PS5LM from mihawk-99/PS5_PayloadSDK commit 3752be7e7812713e01fbe998d92952cd7b559f7f. Heap part only: src/dlmalloc/mspace.c and src/heap.c. Its memory.h, memory.c and test are not taken.
 ---
  platform/src/dlmalloc/mspace.c | 2 ++
  platform/src/heap.c            | 9 +++++++--

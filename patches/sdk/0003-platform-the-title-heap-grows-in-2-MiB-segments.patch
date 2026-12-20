@@ -17,7 +17,7 @@ the segment table from 1024 to 8192 entries, enough 2 MiB segments for the whole
 A new host check: an arena's first segment is its 2 MiB granularity. make test: 321 of
 321 checks; make builds the console library with -Werror. Not yet measured on the console.
 
-Backported to b83202be for PS5LM Lean from mihawk-99/PS5_PayloadSDK commit 9d0487845ad50e3a266872cbbaaedc6ffafe3404. Whole commit.
+Backported to b83202be for PS5LM from mihawk-99/PS5_PayloadSDK commit 9d0487845ad50e3a266872cbbaaedc6ffafe3404. Whole commit.
 ---
  platform/src/dlmalloc/mspace.c | 10 +++++++---
  platform/src/heap.c            |  4 +++-

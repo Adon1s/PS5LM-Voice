@@ -25,7 +25,7 @@ builds the console library with -Werror.
 
 Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
 
-Backported to b83202be for PS5LM Lean from mihawk-99/PS5_PayloadSDK commit 55a2de04e3364f0a6c8d6c337dc95436cf091ef0. Whole commit.
+Backported to b83202be for PS5LM from mihawk-99/PS5_PayloadSDK commit 55a2de04e3364f0a6c8d6c337dc95436cf091ef0. Whole commit.
 ---
  platform/include/ps5platform/heap.h | 10 ++++++++++
  platform/src/dlmalloc/mspace.c      | 22 +++++++++++++++++++++-

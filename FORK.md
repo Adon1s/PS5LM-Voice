@@ -313,3 +313,27 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     run 43437369609 passed. Screenshots: `D:\ps5lm-work\notes\ui-lean24\`.
 - 2026-11-13: README screenshots of PS5LM Voice on the console (`docs/media/voice/`, from the fork-publish session,
   `3c7686e`, Steven's OK; LAN addresses blurred).
+- 2026-12-19 (lean.25, branch `merge/upstream-v0.12`, not yet built for the console): upstream cobanov/PS5LM main
+  `0b28985` (v0.12.0, 67 commits since the fork split at `e2a8cf4`) merged in (Steven: keep his UI, take upstream's
+  improvements; resolved in four parts, least conflict first). Version `0.12.0-lean.25`.
+  - Taken from upstream: llama.cpp `d2bceda3d` with its 48 patches (disk prompt cache, APR MoE streaming, Vulkan
+    RDNA2 shaders, system-prompt cache, ...), USB keyboard, mouse and HDMI-CEC input, disk-cache settings, Market
+    replan and split-model downloads, the planner's exact per-architecture accounting, asymmetric KV and adaptive -ub,
+    the SDK heap's flexible-memory tier (patches/sdk 0005), the log sink's crash flush, the PS5 Pro flag (+1.19 GiB on
+    a Pro), RADV's stats line only when asked (patches/mesa/0010).
+  - Kept from the fork: push-to-talk and speech-to-text (whisper.cpp), the chat-first Home, screen off and on in
+    place, the sleep timer, Triangle wake, the vision warm-up (upstream #111 is still open), the PS5LM Voice name,
+    artwork and title PPSA99590, the request files, heap.txt, the exact memory line.
+  - Combined: the fork's button hints in upstream's clickable form; upstream's `PS5LM_SCREEN=off` and fleet-worker
+    switches turn the screen off in the fork's screen model (no Triangle wake then); upstream's planner with the
+    fork's MTP-block exclusion, header-based projector pairing, text-only plans and screen-off verdicts, and lean.22's
+    reserve (0.35 + 0.3 for photos) as named terms; upstream's planner suite runs at upstream's 0.75 / 0.5
+    (`model_plan_test.cpp`), the fork's at its own (`model_plan_voice_test.cpp`).
+  - llama.cpp patches renumbered into their own range: `0201-ps5-model-reads-through-an-8-mib-buffer` (was 0010),
+    `0202-ggml-sched-contexts-grow-with-the-graph` (was 0011, ported on top of upstream's 0042, which already caps the
+    scheduler's reservation at 512 splits; 0202 makes its context grow from 256 tensors instead, ~10 MiB less per
+    scheduler, E).
+  - Fixed on the way: upstream v0.12.0's `market_test.cpp` stub had the old two-argument `connect_ftp_writer`, so its
+    own CI fails to link; `activity_test.cpp` stubs the chat hooks.
+  - Host tests passed in WSL Ubuntu (g++ 13): planner (both), market, settings, activity, log sink, warm-up,
+    stt audio, chat history, report, ftp writer. Not yet: the Docker title build (Docker Desktop off) and the console.
