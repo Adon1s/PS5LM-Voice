@@ -3620,6 +3620,8 @@ void Dashboard::draw_countdown(gfx::DrawList & l) const {
     const ui::Hint h[] = { { ui::Button::circle, "Stay on" }, { ui::Button::cross, "Off now" } };
     const float hw = ui::measure_hints(fonts_, h, 2, layout);
     ui::draw_hints(l, fonts_, style, h, 2, 960 + hw * 0.5f, true, layout);
+}
+
 void Dashboard::update_prompt_text(const TextInput & text, ui::Feedback & feedback) {
     if (!prompt_.is_open() || text.empty()) {
         return;
