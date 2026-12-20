@@ -336,4 +336,9 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   - Fixed on the way: upstream v0.12.0's `market_test.cpp` stub had the old two-argument `connect_ftp_writer`, so its
     own CI fails to link; `activity_test.cpp` stubs the chat hooks.
   - Host tests passed in WSL Ubuntu (g++ 13): planner (both), market, settings, activity, log sink, warm-up,
-    stt audio, chat history, report, ftp writer. Not yet: the Docker title build (Docker Desktop off) and the console.
+    stt audio, chat history, report, ftp writer.
+  - Title build in Docker (2026-12-20, `2b3bf6d`, 210 s): passed, every host check too (also usb_input, disk cache
+    v2, ftpsrv STOR end to end, the SDK's 198). llama.cpp d2bceda3d with 0201 and 0202 applied, whisper.cpp v1.9.5
+    compiled against its ggml, Mesa `97859a7` (with 0010). eboot.bin 109.5 MB (lean.24: 101.5). Two fixes on the way:
+    `test-native-build.sh` resets a Mesa tree patched for another patch set (a kept build volume stopped on it), and
+    a closing brace the merge dropped in `dashboard.cpp`. Not yet: the console.
