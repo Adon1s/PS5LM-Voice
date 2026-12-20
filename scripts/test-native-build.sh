@@ -220,6 +220,12 @@ if [[ ! -d "$mesa/.git" ]]; then
     git -C "$mesa" checkout -q --detach FETCH_HEAD
 fi
 git -C "$mesa" diff --quiet HEAD -- || { echo 'title-check: modified Mesa sources' >&2; exit 2; }
+# PS5LM Voice: a tree patched for another set of patches/mesa (a kept build
+# volume, another branch) starts again from the base.
+mesa_head=$(git -C "$mesa" rev-parse HEAD)
+if [[ $mesa_head != "$mesa_base" && $mesa_head != "$mesa_patched" ]]; then
+    git -C "$mesa" checkout -q --detach "$mesa_base"
+fi
 if [[ $(git -C "$mesa" rev-parse HEAD) == "$mesa_base" ]]; then
     git -C "$mesa" -c user.name='PS5LM CI' -c user.email='ci@ps5lm.invalid' \
         -c commit.gpgsign=false am --committer-date-is-author-date "$root"/patches/mesa/*.patch
