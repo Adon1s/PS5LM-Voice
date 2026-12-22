@@ -7,7 +7,7 @@
 <p align="center">
   <b>Talk to a 27B language model running on your PS5, from the couch.</b><br>
   A fork of <a href="https://github.com/cobanov/PS5LM">PS5LM</a> with push-to-talk on the controller, a chat-first
-  Home screen and about 0.7 GB more memory for the model.
+  Home screen, and a screen that steps aside for the model.
 </p>
 
 <p align="center">
@@ -48,18 +48,18 @@ your models and settings carry over. Run one of the two at a time.
 - **A chat-first Home.** The conversation fills two thirds of the screen; the model, its speed, memory, context and
   the console's temperature, power and load sit in a rail on the left. Requests from your other devices are one
   tab away.
-- **About 0.7 GB more memory for models.** llama.cpp's schedulers reserved room for one graph split per node, about
-  720 MB the model never used. With that fixed (plus a heap that hands memory back and a vision warm-up that sizes
-  the image encoder once), Qwen 3.8 27B with vision is ready with 1.79 GB free instead of 1.08 GB, and stays flat
-  through 25 photos.
-- **No more stalls.** The app's log goes through a memory buffer instead of writing straight to `/data`, where one
-  slow write could freeze the whole app ([cobanov/PS5LM#70](https://github.com/cobanov/PS5LM/issues/70)).
-- **The screen can step aside.** Turning the screen off frees about 370 MB for the model, in place and without a
+- **The screen can step aside.** Turning the screen off frees about 350 MB for the model, in place and without a
   reload; one button brings it back in about 0.2 s. A sleep timer (5 minutes to 1 hour) does it by itself.
 - **Qwen 3.8 27B with vision at an 8k context**, as UD-Q2_K_XL (9.2 GB) with its F16 projector, screen on: about
-  20-23 tokens a second, about 12 s a photo. Models load about 5x faster (20 s instead of 1 min 40 s for 8.4 GB).
-- **A planner that knows the new memory.** The Models page says when a model fits only with the screen off, or only
+  20-23 tokens a second, about 12 s a photo. An 8.4 GB model loads in about 20 s, against
+  1 min 40 s before the fork's larger file reads (measured on v0.11.0).
+- **A planner that knows about the screen.** The Models page says when a model fits only with the screen off, or only
   text only, and offers to load it that way.
+
+Some of the fork's work is now in PS5LM itself, since v0.12.0: the log that no longer stalls the app
+([#72](https://github.com/cobanov/PS5LM/pull/72)), and the narrower batch that leaves Qwen vision models about 0.57 GB
+more ([#71](https://github.com/cobanov/PS5LM/pull/71)). Stock PS5LM v0.12.0 also has the heap that hands memory back,
+the larger memory pool and its own limit on llama.cpp's scheduler memory.
 
 [FORK.md](FORK.md) lists every change, newest last, with what was measured on the console.
 
@@ -133,7 +133,8 @@ If the app cannot write to `/data/PS5LM`:
 
 ## The rest of PS5LM
 
-Everything from PS5LM v0.11.0 is here: decision models through `/v1/systemone`, Ternary Bonsai 2, the opt-in
+Everything from PS5LM v0.12.0 is here: USB keyboard, mouse and HDMI-CEC TV remote input, decision models through
+`/v1/systemone`, Ternary Bonsai 2, the opt-in
 `/v1/introspect` endpoint ([docs/INTROSPECTION.md](docs/INTROSPECTION.md)), the experimental multi-console
 [fleet](docs/FLEET.md) and the Console page. PS5LM's [README](https://github.com/cobanov/PS5LM#readme) describes them.
 
