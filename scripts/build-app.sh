@@ -380,6 +380,23 @@ cp "$root/third_party/ps5-homebrew-ui/assets/fonts/"{dejavu-sans-mono.huifont,De
 # them; give them a set of their own if the kit ever lets an app add one.
 mkdir -p "$app/assets/audio/sfx/glass"
 cp "$root/ps5/app/assets/audio/sfx/"* "$app/assets/audio/sfx/glass/"
+# PS5LM Voice: the speech model push-to-talk uses (chat.cpp's kModel), so voice
+# works from a fresh install. Not in git (60 MB); pinned by repository revision
+# and hash, downloaded once into .deps. The app reads it from the title when
+# /data/PS5LM/whisper has no copy (ps5/app/stt_model.hpp).
+speech_name=ggml-base.en-q5_1.bin
+speech="$root/.deps/$speech_name"
+speech_sha=4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f
+if [ ! -f "$speech" ]; then
+    mkdir -p "$root/.deps"
+    curl -sSfL --retry 3 --max-time 600 -o "$speech.part" \
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/$speech_name"
+    mv "$speech.part" "$speech"
+fi
+echo "$speech_sha  $speech" | sha256sum -c --quiet ||
+    { echo "build-app: speech model hash mismatch; delete $speech and build again" >&2; exit 1; }
+mkdir -p "$app/assets/whisper"
+cp "$speech" "$root/ps5/app/assets/whisper/LICENSE.txt" "$app/assets/whisper/"
 # ps5-exporter (Marice, GPL-3.0): a title may not read the temperature, fan or
 # SoC power sensors, a payload may. The app sends it to elfldr when it is not
 # running. Pinned by version and hash, downloaded once into .deps.

@@ -75,7 +75,7 @@ The same console and payloads as PS5LM: a PS5 on firmware 7.00 to 13.60, jailbro
 | [elfldr](https://github.com/ps5-payload-dev/elfldr) (port 9021) | temperature, power and real free space, through ps5-exporter; full-speed downloads | recommended |
 | [ftpsrv](https://github.com/ps5-payload-dev/ftpsrv) (port 2121) | installing the app, copying models from a PC | recommended |
 
-For voice: a DualSense (its built-in microphone) and the whisper model below.
+For voice: a DualSense, for its built-in microphone. The speech model comes with the app.
 
 ## Install
 
@@ -84,10 +84,7 @@ For voice: a DualSense (its built-in microphone) and the whisper model below.
    beside it. Unzip it.
 2. Copy the `PPSA99590` folder to `/data/homebrew` over FTP. ShadowMountPlus adds **PS5LM Voice** to the home
    screen. Stock PS5LM (`PPSA99575`) can stay installed.
-3. For voice, download
-   [`ggml-base.en-q5_1.bin`](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-base.en-q5_1.bin)
-   and copy it to `/data/PS5LM/whisper/`.
-4. Open PS5LM Voice, go to **Models > Suggested** and get a model, or copy a `.gguf` to `/data/PS5LM/models`. Load
+3. Open PS5LM Voice, go to **Models > Suggested** and get a model, or copy a `.gguf` to `/data/PS5LM/models`. Load
    it. Once Home says Ready, hold L2 and talk.
 
 To update, copy the new `PPSA99590` folder over the old one. Settings, models and downloads stay in `/data/PS5LM`.
@@ -114,7 +111,8 @@ If the app cannot write to `/data/PS5LM`:
 
 - **Screen and memory** is the first category in Settings: turn the screen off in place, turn it off and reload the
   model (the memory in one piece), and "Sleep the screen after" (never, 5, 15 or 30 minutes, or 1 hour).
-- The whisper model loads on the first L2 press (152 MB) and unloads after 10 idle minutes or when the screen goes.
+- The speech model loads on the first L2 press (152 MB) and unloads after 10 idle minutes or when the screen goes.
+  A `ggml-base.en-q5_1.bin` in `/data/PS5LM/whisper/` is used instead of the one in the app.
 - Other devices use the console exactly as with PS5LM: point an OpenAI or Anthropic client at
   `http://<console>:8081`. Coding tools are in [docs/CLI.md](docs/CLI.md), request files from a PC in
   [docs/CONSOLE.md](docs/CONSOLE.md).
@@ -123,7 +121,7 @@ If the app cannot write to `/data/PS5LM`:
 
 - **Tested on one console:** a PS5 Slim on firmware 12.40, mostly with Qwen 3.8 27B. Other models and consoles
   should work as they do on PS5LM, but nobody has checked yet.
-- **English only.** The suggested whisper model is `base.en`. Sometimes a stray first word appears in the
+- **English only.** The speech model is Whisper `base.en`. Sometimes a stray first word appears in the
   transcript.
 - **Chat formatting:** math shows as raw LaTeX, and code lines lose their indentation on the TV.
 - **The browser chat page** on port 8081 is not in this build; the APIs answer as usual.
@@ -154,8 +152,9 @@ Everything from PS5LM v0.12.0 is here: USB keyboard, mouse and HDMI-CEC TV remot
 
 ---
 
-GPL-3.0-or-later, see [LICENSE](LICENSE). llama.cpp and whisper.cpp keep their MIT licence, Manrope its OFL. No Sony
-SDK files, keys, firmware or model weights are in this repository or its releases.
+GPL-3.0-or-later, see [LICENSE](LICENSE). llama.cpp, whisper.cpp and OpenAI's Whisper model keep their MIT licence,
+Manrope its OFL. No Sony SDK files, keys or firmware are in this repository or its releases, and no language models;
+releases carry the Whisper speech model.
 
 PS5LM Voice is not affiliated with Sony Interactive Entertainment or with the PS5LM project. "PlayStation" and "PS5"
 are trademarks of Sony Interactive Entertainment.

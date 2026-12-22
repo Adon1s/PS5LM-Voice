@@ -14,6 +14,7 @@
 #include "probes.hpp"
 #include "storage.hpp"
 #include "stt_audio.hpp"
+#include "stt_model.hpp"
 
 #include "ggml.h"
 #include "whisper.h"
@@ -138,7 +139,7 @@ std::string segments_text(whisper_context * ctx) {
 }
 
 void transcribe(const Spec & spec, const std::vector<float> & pcm, double audio_s, const MemoryLine & memory) {
-    const std::string path = data_path("whisper/ggml-" + spec.model + ".bin");
+    const std::string path = whisper_model_path(spec.model);
     struct stat       st = {};
     if (stat(path.c_str(), &st) != 0) {
         log_line("stt: FAILED: no model at %s\n", path.c_str());
@@ -279,7 +280,8 @@ bool Whisper::transcribe(const std::vector<float> & pcm, int threads, int beam, 
 }
 
 std::string whisper_model_path(const std::string & name) {
-    return data_path("whisper/ggml-" + name + ".bin");
+    const std::string file = "ggml-" + name + ".bin";
+    return pick_whisper_model(data_path("whisper/" + file), sandbox_path("/app0/assets/whisper/" + file));
 }
 
 void run_stt(const std::string & spec_text, const MemoryLine & memory) {

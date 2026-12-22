@@ -79,6 +79,9 @@ fi
 # PS5LM Voice: the WAV reader and silence gate speech-to-text uses (ps5/app/stt_audio.cpp).
 clang++ -std=c++17 -O1 ps5/app/stt_audio_test.cpp ps5/app/stt_audio.cpp -o "$output/tools/stt_audio_test"
 run_with_timeout 60 "$output/tools/stt_audio_test"
+# PS5LM Voice: the user's speech model or the title's own (ps5/app/stt_model.hpp).
+clang++ -std=c++17 -O1 -Wall -Wextra -Werror ps5/app/stt_model_test.cpp -o "$output/tools/stt_model_test"
+run_with_timeout 60 "$output/tools/stt_model_test"
 # PS5LM Voice: which chat turns fit the context (ps5/app/chat_history.cpp).
 clang++ -std=c++17 -O1 ps5/app/chat_history_test.cpp ps5/app/chat_history.cpp -o "$output/tools/chat_history_test"
 run_with_timeout 60 "$output/tools/chat_history_test"
@@ -291,7 +294,7 @@ import sys
 output, app = map(Path, sys.argv[1:3])
 sdk_patches = sorted((Path(sys.argv[9]) / 'patches/sdk').glob('*.patch'))
 whisper_patches = sorted((Path(sys.argv[9]) / 'patches/whisper').glob('*.patch'))
-files = ('eboot.bin', 'payloads/ps5lm-ftpsrv.elf', 'sce_module/libc.prx', 'sce_sys/param.json', 'sce_sys/icon0.png', 'sce_sys/pic0.dds', 'sce_sys/pic1.dds')
+files = ('eboot.bin', 'assets/whisper/ggml-base.en-q5_1.bin', 'payloads/ps5lm-ftpsrv.elf', 'sce_module/libc.prx', 'sce_sys/param.json', 'sce_sys/icon0.png', 'sce_sys/pic0.dds', 'sce_sys/pic1.dds')
 result = {
     'status': 'passed',
     'scope': 'Complete native title cross-build and static ELF/FSELF validation; NOT console/Vulkan execution',

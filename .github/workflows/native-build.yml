@@ -90,6 +90,11 @@ jobs:
           mkdir -p build
           c++ -std=c++17 -O1 ps5/app/stt_audio_test.cpp ps5/app/stt_audio.cpp -o build/stt_audio_test
           timeout --kill-after=10 60 build/stt_audio_test
+      - name: Speech-to-text model, the user's or the title's (PS5LM Voice)
+        run: |
+          mkdir -p build
+          c++ -std=c++17 -O1 -Wall -Wextra -Werror ps5/app/stt_model_test.cpp -o build/stt_model_test
+          timeout --kill-after=10 60 build/stt_model_test
       - name: Chat history fits the context (PS5LM Voice)
         run: |
           mkdir -p build

@@ -21,7 +21,7 @@
 #   scripts/ps5lm-app.sh mic [spec]          PS5LM Voice probe: record from the controller's microphone to mic-test.wav
 #                                            in the data folder, calls and levels in app.log (spec: ps5/app/probes.hpp)
 #   scripts/ps5lm-app.sh stt [spec]          PS5LM Voice: transcribe a mic-test WAV or a new take with whisper.cpp on the
-#                                            CPU (model in /data/PS5LM/whisper), text, times and memory in app.log
+#                                            CPU (the shipped model, or one in /data/PS5LM/whisper), text, times and memory in app.log
 #                                            (spec: ps5/app/stt.hpp)
 #   scripts/ps5lm-app.sh chat [what]         PS5LM Voice: the Home chat from the PC, for tests: new, talk, stop, cancel,
 #                                            send (the transcript), say:words_with_underscores, show (into app.log)

@@ -17,7 +17,7 @@ namespace ps5lm {
 using MemoryLine = std::function<void(const char * when)>;
 
 // The `stt` request file (scripts/ps5lm-app.sh stt): transcribes a take with a
-// whisper.cpp model in /data/PS5LM/whisper (ggml-<name>.bin), logging the text,
+// whisper.cpp model (whisper_model_path below), logging the text,
 // the time each part took and memory lines around it. `spec` is one word of
 // comma-separated settings:
 //   file=speech    the mic probe's /data/PS5LM/mic-test-speech.wav ("-": mic-test.wav); the default
@@ -59,7 +59,8 @@ class Whisper {
     double                   load_ms_ = 0;
 };
 
-// /data/PS5LM/whisper/ggml-<name>.bin
+// ggml-<name>.bin in /data/PS5LM/whisper, else the one that ships in the title
+// (stt_model.hpp; scripts/build-app.sh packages base.en-q5_1).
 std::string whisper_model_path(const std::string & name);
 
 }  // namespace ps5lm

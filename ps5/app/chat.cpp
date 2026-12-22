@@ -274,12 +274,14 @@ void ChatEngine::talk_start() {
                 }
                 const HeapFigures before = heap_figures();
                 std::string       error;
-                if (s->whisper.load(whisper_model_path(kModel), error)) {
+                const std::string path = whisper_model_path(kModel);
+                if (s->whisper.load(path, error)) {
                     const HeapFigures after = heap_figures();
                     s->whisper_mib = after.has_in_use && after.in_use > before.in_use
                                          ? (int) ((after.in_use - before.in_use) >> 20) : 0;
                     s->whisper_loaded = true;
-                    log_line("chat: whisper %s loaded in %.0f ms, %d MiB\n", kModel, s->whisper.load_ms(), s->whisper_mib);
+                    log_line("chat: whisper %s loaded in %.0f ms, %d MiB\n", path.c_str(), s->whisper.load_ms(),
+                             s->whisper_mib);
                     if (s->memory) {
                         s->memory("chat whisper loaded");
                     }
