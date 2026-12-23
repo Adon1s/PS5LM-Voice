@@ -20,7 +20,7 @@
 
 <p align="center">
   <img src="docs/media/voice/01-home-chat.png" width="100%" alt="Home: a chat with Qwen 3.8 27B on the TV, with the model, speed, memory and the console's readings on the left">
-  <br><sub>Home on a PS5 Slim: Qwen 3.8 27B remembers the conversation. Hold L2 to talk, R2 to send.</sub>
+  <br><sub>Home on an original PS5: Qwen 3.8 27B remembers the conversation. Hold L2 to talk, R2 to send.</sub>
 </p>
 
 <p align="center">
@@ -119,7 +119,7 @@ If the app cannot write to `/data/PS5LM`:
 
 ## Limits, honestly
 
-- **Tested on one console:** a PS5 Slim on firmware 12.40, mostly with Qwen 3.8 27B. Other models and consoles
+- **Tested on one console:** an original PS5 (CFI-1215A) on firmware 12.40, mostly with Qwen 3.8 27B. Other models and consoles
   should work as they do on PS5LM, but nobody has checked yet.
 - **English only.** The speech model is Whisper `base.en`. Sometimes a stray first word appears in the
   transcript.
