@@ -11,6 +11,7 @@
 #pragma once
 
 #include "chat_view.hpp"
+#include "guide.hpp"
 #include "market.hpp"
 #include "settings.hpp"
 #include "stats.hpp"
@@ -87,6 +88,17 @@ class Dashboard {
     // PS5LM Lean: the Home chat's conversation and push-to-talk microphone
     // (chat_view.hpp), from the chat engine each frame.
     void set_chat(ChatView view) { chat_ = std::move(view); }
+    // PS5LM Voice: the first-start guide (guide.hpp). restore_guide() at start with guide.txt, so a guide under way
+    // is on the screen at once; begin_guide() once the library and the queue are known. `first`: nobody has used
+    // the app on this console. main.cpp writes the note whenever take_guide_note() has a new one.
+    void restore_guide(const GuideNote & note) { guide_.restore(note); }
+    void begin_guide(bool first);
+    bool guiding() const { return guide_.covers(); }
+    bool take_guide_note(std::string * text) { return guide_.take_note(text); }
+    // The guide's download was refused (no room, most often): back to the choice, with the reason.
+    void refuse_guide(const std::string & why) { guide_.refuse(why); }
+    // For a loop without a screen (the sleep timer): the model still loads when its download is done.
+    void update_unseen(float dt) { tick_guide(dt, nullptr); }
     // Where the app keeps its files: full storage (/data), or its own, of
     // `app_gib`. `ask`: full storage is closed and no choice was made yet, so
     // the question comes up over whatever page is open.
@@ -127,9 +139,11 @@ class Dashboard {
                     // recording), came up (stop and transcribe), or the take was
                     // abandoned (stop, transcribe nothing); start a new chat (forget
                     // the conversation). Sending, typed or spoken, stays `ask`.
-                    talk_start, talk_stop, talk_cancel, chat_new } kind = none;
+                    talk_start, talk_stop, talk_cancel, chat_new,
+                    // PS5LM Voice, the first-start guide: does huggingface.co answer.
+                    check_online } kind = none;
         std::string path;   // a model, a market query, the folder a download goes to (empty: the setting), or what to ask
-        int repo = -1, file = -1;  // a market file, a download's index (repo), or a suggestion's (repo)
+        int repo = -1, file = -1;  // a market file, a download's index (repo), or a suggestion's (repo; file 1: for the guide)
     };
     Request take_request() {
         Request r = request_;
@@ -171,6 +185,7 @@ class Dashboard {
     float chat_height(float w) const;  // the whole conversation laid out, for the scroll's end
     void update_chat(const hui::InputFrame & input, float dt, hui::ui::Feedback & feedback);
     void send_box(hui::ui::Feedback & feedback);
+    bool can_count_down() const;  // PS5LM Voice: what was said may send itself
     void say(std::string head, std::string detail, bool fault = false, float seconds = 5);
     void draw_models(hui::gfx::DrawList & list) const;
     void draw_local(hui::gfx::DrawList & list, const hui::gfx::Rect & area) const;
@@ -187,6 +202,22 @@ class Dashboard {
     void draw_storage_dialog(hui::gfx::DrawList & list) const;
     void update_storage_dialog(const hui::InputFrame & input, hui::ui::Feedback & feedback);
     void draw_busy(hui::gfx::DrawList & list) const;
+    // PS5LM Voice: the first-start guide, a whole screen for each step, and the
+    // question that comes when it was skipped with the download under way.
+    Guide::World guide_world() const;
+    void update_guide(const hui::InputFrame & input, hui::ui::Feedback & feedback);
+    void update_offer(const hui::InputFrame & input, hui::ui::Feedback & feedback);
+    void tick_guide(float dt, hui::ui::Feedback * feedback);
+    void do_guide(const Guide::Act & act, hui::ui::Feedback * feedback);
+    bool offering() const;  // the "Load it now?" question is open
+    void draw_guide(hui::gfx::DrawList & list) const;
+    void draw_guide_pick(hui::gfx::DrawList & list) const;
+    void draw_guide_mic(hui::gfx::DrawList & list) const;
+    void draw_guide_screen(hui::gfx::DrawList & list) const;
+    void draw_guide_wait(hui::gfx::DrawList & list) const;
+    void draw_guide_welcome(hui::gfx::DrawList & list, const hui::gfx::Rect & view) const;
+    void draw_offer(hui::gfx::DrawList & list) const;
+    void press_talk(const hui::InputFrame & input, hui::ui::Feedback & feedback);
     void draw_hints(hui::gfx::DrawList & list) const;
 
     // PS5LM Voice: the screen-off question, the countdown after it, and the
@@ -214,12 +245,16 @@ class Dashboard {
     ScreenInfo  screen_;
     Request     request_;
     ChatView    chat_;  // PS5LM Lean: set_chat
+    Guide       guide_;  // PS5LM Voice: the first-start guide
+    std::string guide_heard_;            // what the microphone step's last take said
+    bool        guide_take_ = false;     // a take was made in this step: what the microphone says is about it
     // PS5LM Lean, the Home chat's own state.
     std::string box_;                    // the message box: a transcript or typed text, until it is sent
     bool        box_spoken_ = false;     // ... some of it came from the microphone
     uint32_t    taken_seq_ = 0;          // the last transcript the box took
     bool        talking_ = false;        // the talk button is down and talk_start was asked
     bool        send_waits_ = false;     // R2 while a reply comes: sent when it ends
+    float       send_in_ = -1;           // PS5LM Voice: seconds before what was said sends itself, or < 0
     float       chat_scroll_ = 0;        // pixels up from the newest message
     float       new_chat_armed_ = 0;     // seconds left for a second Square to start a new chat
     bool        devices_ = false;        // the panel shows the other devices' requests, not the chat

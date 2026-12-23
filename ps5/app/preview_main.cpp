@@ -21,7 +21,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -65,6 +67,10 @@ bool  g_failed = false;      // one request ended in an error
 bool  g_others_done = false;  // every other device's request has finished
 bool  g_photo_run = false;    // the PC's photo run holds the model
 bool  g_decision_self = false;  // a decision model, and a message this PS5 sent it
+bool  g_text_model = false;     // PS5LM Voice: Qwen 3.8 as Suggested has it, without its image encoder
+bool  g_first = false;          // PS5LM Voice: a first start: no models, one internal drive and a USB drive
+bool  g_first_here = false;     // ... with the model the guide got
+double g_first_free = 412;     // ... GiB free on the internal one
 ps5lm::ChatView g_chat;       // the conversation and the microphone, as the engine would give them
 
 // A voice's level, 0..1: syllables in words, words in phrases.
@@ -289,6 +295,23 @@ ps5lm::Live sample(float seconds, bool generating) {
             L.activity.push_back(a);
         }
     }
+    if (g_text_model) {  // the suggested 27B comes without an image encoder
+        L.args.resize(L.args.size() - 2);
+    }
+    if (g_first) {
+        L.state = ps5lm::ServerState::no_model;
+        L.model_label.clear();
+        L.models.resize(g_first_here ? 4 : 0);  // the fourth is Qwen 3.8 27B
+        for (auto & m : L.models) {
+            m.current = false;
+        }
+        L.model_file.clear();
+        L.activity.clear();
+        L.drives = { { "Internal storage", "/data/PS5LM/models", g_first_free, 825 }, { "USB drive", "/mnt/usb0/PS5LM/models", 455, 477 } };
+        L.free_gib = 11.79;
+        L.served = L.requests = L.tokens = L.prompt_tokens = 0;
+        L.uptime_s = 64 + seconds;
+    }
     if (g_empty) {
         L.state = ps5lm::ServerState::no_model;
         L.model_label.clear();
@@ -511,7 +534,7 @@ int main(int argc, char ** argv) {
         }
     };
     const auto step = [&](int frames, hui::InputFrame input, bool generating) { run(frames, input, generating, 0); };
-    const auto shot = [&](const char * name) {
+    const auto shot_of = [&](const ps5lm::Dashboard & dash, const char * name) {
         ps5lm::DashboardFrame frame;
         frame.glass_texture = renderer.glass_texture();
         dash.draw(frame);
@@ -536,6 +559,7 @@ int main(int argc, char ** argv) {
         std::fprintf(stderr, "wrote %s: %zu shapes, %zu draw calls, GL error 0x%x\n", path.c_str(),
                      renderer.last_instances(), renderer.last_draw_calls(), glGetError());
     };
+    const auto shot = [&](const char * name) { shot_of(dash, name); };
     auto press = [](hui::Action a) {
         hui::InputFrame in;
         in.connected = true;
@@ -551,6 +575,281 @@ int main(int argc, char ** argv) {
 
     using D = hui::Direction;
     using A = hui::Action;
+    // PS5LM Voice: the first-start guide and the wait before a take is sent,
+    // driven by its own buttons. PS5LM_PREVIEW=guide draws these only, and
+    // PS5LM_PREVIEW_FILM=1 also a picture ten times a second of a take being
+    // sent.
+    const auto guide_shots = [&](ps5lm::Dashboard & dash) {
+        using M = ps5lm::MicState;
+        const uint32_t L2 = hui::action_bit(A::jump_prev);
+        const auto run = [&](int frames, hui::InputFrame input, bool generating, uint32_t held) {
+            for (int i = 0; i < frames; ++i) {
+                dash.set_live(sample(t, generating));
+                if (g_chat.mic == M::recording) {
+                    g_chat.level = speech_level(t);
+                    g_chat.seconds += 1.0 / 60.0;
+                }
+                dash.set_chat(g_chat);
+                feedback.clear();
+                hui::InputFrame in = i == 0 ? input : hui::InputFrame{};
+                if (held) {
+                    in.connected = true;
+                    in.held |= held;
+                }
+                dash.update(in, 1.0f / 60.0f, feedback);
+                dash.take_request();
+                t += 1.0f / 60.0f;
+            }
+        };
+        const auto shot = [&](const char * name) { shot_of(dash, name); };
+        ps5lm::MarketView gm;
+        ps5lm::Download d;
+        d.repo = "unsloth/Qwen3.8-27B-GGUF";
+        d.file = "Qwen3.8-27B-UD-Q2_K_XL.gguf";
+        d.dir = "/data/PS5LM/models";
+        d.bytes = 9828981664ull;
+        d.state = ps5lm::DownloadState::running;
+        d.mbps = 14.2;
+        const auto at = [&](double share) {
+            d.done = (uint64_t) (share * (double) d.bytes);
+            gm.downloads = { d };
+            dash.set_market(gm);
+        };
+        g_chat = {};
+        g_chat.mic = M::idle;
+        g_first = g_text_model = g_others_done = true;
+        g_first_free = 412;
+        dash.set_screen({ 360.0 / 1024, false, 11.8 });  // not measured yet on a first start
+        gm.online = 1;
+        dash.set_market(gm);
+        dash.set_live(sample(t, false));
+        dash.begin_guide(true);
+        // Step 1, and what can be in the way.
+        run(40, {}, false, 0);
+        shot("60-guide-pick");
+        g_first_free = 7.4;
+        run(20, {}, false, 0);
+        shot("60-guide-pick-no-room");
+        dash.refuse_guide("Not enough space: Qwen3.5-9B-Q4_K_M.gguf needs 5.3 GiB and 1 GiB spare, Internal storage has 5.8 GiB free");
+        run(40, {}, false, 0);
+        shot("60-guide-pick-refused");
+        g_first_free = 412;
+        gm.online = 0;
+        dash.set_market(gm);
+        run(20, {}, false, 0);
+        shot("60-guide-pick-offline");
+        gm.online = 1;
+        dash.set_market(gm);
+        run(20, {}, false, 0);
+        // Step 2: the microphone.
+        run(40, press(A::confirm), false, 0);
+        shot("61-guide-mic-starting");
+        at(0.04);
+        run(20, {}, false, 0);
+        shot("61-guide-mic");
+        run(10, press(A::jump_prev), false, L2);
+        g_chat.mic = M::recording;
+        g_chat.seconds = 0;
+        run(200, {}, false, L2);
+        shot("61-guide-mic-listening");
+        run(2, {}, false, 0);
+        g_chat.mic = M::transcribing;
+        run(20, {}, false, 0);
+        shot("61-guide-mic-writing");
+        g_chat.mic = M::ready;
+        g_chat.transcript = "What should I cook tonight?";
+        ++g_chat.transcript_seq;
+        at(0.09);
+        run(20, {}, false, 0);
+        shot("61-guide-mic-heard");
+        for (const auto & [state, name, note] : { std::tuple{ M::muted, "61-guide-mic-muted", "" }, { M::silent, "61-guide-mic-silent", "" },
+                                                  { M::failed, "61-guide-mic-failed", "The microphone did not record: no controller" } }) {
+            run(20, press(A::jump_prev), false, L2);
+            run(2, {}, false, 0);
+            g_chat.mic = state;
+            g_chat.note = note;
+            run(20, {}, false, 0);
+            shot(name);
+        }
+        g_chat.mic = M::off;
+        g_chat.note.clear();
+        run(20, {}, false, 0);
+        shot("61-guide-mic-off");
+        g_chat.mic = M::idle;
+        // Step 3.
+        at(0.17);
+        run(40, press(A::confirm), false, 0);
+        shot("62-guide-screen");
+        run(20, nav(D::right), false, 0);
+        shot("62-guide-screen-sleep");
+        run(20, nav(D::left), false, 0);
+        // Step 4.
+        at(0.645);
+        run(40, press(A::confirm), false, 0);
+        shot("63-guide-wait");
+        d.state = ps5lm::DownloadState::failed;
+        d.note = "Failed: HTTP 503  \xC2\xB7  Cross tries again";  // market.cpp's wording
+        at(0.645);
+        run(20, {}, false, 0);
+        shot("63-guide-wait-stopped");
+        d.state = ps5lm::DownloadState::done;
+        d.note.clear();
+        at(1);
+        run(20, {}, false, 0);
+        shot("63-guide-wait-here");
+        // The model is in the library: the guide asks for it, and the app restarts with it.
+        g_first_here = true;
+        run(2, {}, false, 0);
+        std::string note;
+        ok = dash.take_guide_note(&note) && note.find("step=welcome") != std::string::npos && ok;
+        g_first = g_first_here = false;
+        g_no_replies = true;
+        dash.set_screen({ 370.0 / 1024, true, 11.8 });
+    };
+    const auto welcome_shots = [&](ps5lm::Dashboard & dash) {
+        const auto run = [&](int frames, hui::InputFrame input) {
+            for (int i = 0; i < frames; ++i) {
+                dash.set_live(sample(t, false));
+                dash.set_chat(g_chat);
+                feedback.clear();
+                dash.update(i == 0 ? input : hui::InputFrame{}, 1.0f / 60.0f, feedback);
+                dash.take_request();
+                t += 1.0f / 60.0f;
+            }
+        };
+        g_chat = {};
+        g_chat.mic = ps5lm::MicState::idle;
+        ps5lm::GuideNote note;
+        note.step = ps5lm::GuideStep::welcome;
+        note.model = "Qwen 3.8 27B";
+        note.dir = "/data/PS5LM/models";
+        dash.set_live(sample(t, false));
+        dash.restore_guide(note);
+        dash.begin_guide(false);
+        run(60, {});
+        shot_of(dash, "64-guide-welcome");
+        g_no_replies = false;
+        // Skipped: no model yet; and with the download done meanwhile, the question.
+        g_first = true;
+        note.step = ps5lm::GuideStep::none;
+        note.done = true;
+        dash.restore_guide(note);
+        dash.set_live(sample(t, false));
+        run(60, {});
+        shot_of(dash, "65-guide-skipped");
+        note.offer = true;
+        dash.restore_guide(note);
+        g_first_here = true;
+        run(40, {});
+        shot_of(dash, "65-guide-load-it-now");
+        run(20, press(A::back));
+        g_first = g_first_here = g_text_model = false;
+    };
+    const auto send_shots = [&](ps5lm::Dashboard & dash) {
+        using M = ps5lm::MicState;
+        const bool film = std::getenv("PS5LM_PREVIEW_FILM") != nullptr;
+        int frame = 0;
+        const auto run = [&](int frames, hui::InputFrame input, bool generating) {
+            for (int i = 0; i < frames; ++i) {
+                dash.set_live(sample(t, generating));
+                dash.set_chat(g_chat);
+                feedback.clear();
+                dash.update(i == 0 ? input : hui::InputFrame{}, 1.0f / 60.0f, feedback);
+                if (const auto r = dash.take_request(); r.kind == ps5lm::Dashboard::Request::ask) {
+                    g_chat.answering = true;  // the engine: the message, and a reply on its way
+                    g_chat.turns.push_back(turn(true, r.path.c_str(), true));
+                    g_chat.turns.push_back(turn(false, ""));
+                    g_chat.turns.back().streaming = true;
+                }
+                t += 1.0f / 60.0f;
+                if (film && i % 6 == 5) {
+                    char name[32];
+                    std::snprintf(name, sizeof(name), "film-%03d", frame++);
+                    shot_of(dash, name);
+                }
+            }
+        };
+        g_others_done = true;
+        g_chat = {};
+        g_chat.whisper_loaded = true;
+        g_chat.whisper_mib = 160;
+        g_chat.turns = roof_chat();
+        g_chat.mic = M::transcribing;
+        g_chat.seconds = 3;
+        run(72, {}, false);
+        g_chat.mic = M::ready;
+        g_chat.transcript = "How much does a tear-off usually add?";
+        ++g_chat.transcript_seq;
+        run(24, {}, false);
+        shot_of(dash, "66-send-countdown");
+        run(114, {}, false);
+        shot_of(dash, "66-send-countdown-late");
+        run(48, {}, false);
+        ok = g_chat.turns.size() == 4 && ok;  // it sent itself
+        const std::string reply = "Usually $1 to $2 a square foot more than shingling over, or about $2,000 to $4,000 on a 2,000 square "
+                                  "foot roof.";
+        for (size_t n = 6; n < reply.size() + 6 && !g_chat.turns.empty(); n += 6) {
+            g_chat.turns.back().text = reply.substr(0, n);
+            run(6, {}, true);
+        }
+        g_chat.answering = false;
+        g_chat.turns.back().streaming = false;
+        g_chat.transcript = "And if the decking is rotten?";
+        ++g_chat.transcript_seq;
+        run(30, {}, false);
+        run(20, press(A::back), false);  // Circle
+        shot_of(dash, "67-send-stopped");
+        ok = g_chat.turns.size() == 4 && ok;
+        run(20, press(A::back), false);  // ... and once more: the box is empty
+        g_chat = {};
+        g_chat.mic = M::idle;
+    };
+    const auto setting_shots = [&](ps5lm::Dashboard & dash) {
+        const auto run = [&](int frames, hui::InputFrame input) {
+            for (int i = 0; i < frames; ++i) {
+                dash.set_live(sample(t, false));
+                feedback.clear();
+                dash.update(i == 0 ? input : hui::InputFrame{}, 1.0f / 60.0f, feedback);
+                dash.take_request();
+                t += 1.0f / 60.0f;
+            }
+        };
+        for (int i = 0; i < 4; ++i) {
+            run(15, press(A::page_next));
+        }
+        run(20, nav(D::down));
+        run(20, press(A::confirm));
+        run(20, nav(D::down));
+        run(30, nav(D::down));
+        shot_of(dash, "68-settings-guide");
+        run(20, press(A::back));
+        run(20, nav(D::down));
+        run(20, nav(D::down));
+        run(30, press(A::confirm));
+        shot_of(dash, "68-settings-send");
+    };
+    // Dashboards of their own, so the pages after these start as they always did.
+    const auto voice_shots = [&] {
+        const ps5lm::ChatView chat_was = g_chat;
+        const float t_was = t;
+        {
+            ps5lm::Dashboard first(fonts);
+            guide_shots(first);
+        }
+        ps5lm::Dashboard next(fonts);
+        next.set_screen({ 370.0 / 1024, true, 11.8 });
+        welcome_shots(next);
+        send_shots(next);
+        setting_shots(next);
+        g_chat = chat_was;
+        g_others_done = false;
+        t = t_was;
+    };
+    if (const char * only = std::getenv("PS5LM_PREVIEW"); only && std::string(only) == "guide") {
+        voice_shots();
+        return ok ? 0 : 1;
+    }
+
     g_loading = 0;
     g_phase = "Opening the GPU and reading the models";
     g_fresh = true;  // PS5LM Lean: seconds in, nothing read yet
@@ -863,5 +1162,6 @@ int main(int argc, char ** argv) {
     shot("49-chat-decision");
     g_decision = false;
     g_decision_self = false;
+    voice_shots();
     return ok ? 0 : 1;
 }

@@ -1,0 +1,366 @@
+// Host check for what the dashboard does with buttons and the microphone, with no
+// screen: push-to-talk, the wait before what was said is sent, and the first-start
+// guide's requests. Nothing is drawn, so no OpenGL. Needs the UI kit (the command is
+// in scripts/test-dashboard.sh).
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "dashboard.hpp"
+
+#undef NDEBUG
+#include <cassert>
+#include <cstdio>
+
+using namespace ps5lm;
+using hui::Action;
+using R = Dashboard::Request;
+
+namespace {
+
+struct Tv {
+    hui::ui::Fonts    fonts;
+    Dashboard         dash{ fonts };
+    hui::ui::Feedback feedback;
+    Live              live;
+    ChatView          chat;
+    MarketView        market;
+    std::vector<R>    asked;  // every request, oldest first
+
+    Tv() {
+        live.state = ServerState::ready;
+        live.model_label = "Qwen3.8-27B-UD-Q2_K_XL";
+        live.model_file = "/data/PS5LM/models/Qwen3.8-27B-UD-Q2_K_XL.gguf";
+        chat.mic = MicState::idle;
+        ModelRow m;
+        m.file = live.model_file;
+        m.label = live.model_label;
+        m.fits = m.current = true;
+        live.models.push_back(m);
+        run(0.1f);
+    }
+    void frame(hui::InputFrame in = {}) {
+        dash.set_live(live);
+        dash.set_chat(chat);
+        dash.set_market(market);
+        feedback.clear();
+        dash.update(in, 1.0f / 60, feedback);
+        const R r = dash.take_request();
+        if (r.kind != R::none) {
+            asked.push_back(r);
+        }
+    }
+    void run(float seconds) {
+        for (int i = 0; i < (int) (seconds * 60 + 0.5f); ++i) {
+            frame();
+        }
+    }
+    void press(Action a) {
+        hui::InputFrame in;
+        in.connected = true;
+        in.pressed = hui::action_bit(a);
+        frame(in);
+    }
+    void hold(Action a, float seconds) {
+        for (int i = 0; i < (int) (seconds * 60 + 0.5f); ++i) {
+            hui::InputFrame in;
+            in.connected = true;
+            in.held = hui::action_bit(a);
+            in.pressed = i == 0 ? in.held : 0;
+            frame(in);
+        }
+    }
+    // L2 down, some speech, L2 up, and what whisper made of it.
+    void say(const std::string & words) {
+        hold(Action::jump_prev, 0.1f);
+        assert(last() == R::talk_start);
+        chat.mic = MicState::recording;
+        hold(Action::jump_prev, 1.0f);
+        frame();
+        assert(last() == R::talk_stop);
+        chat.mic = MicState::transcribing;
+        run(1.0f);
+        chat.mic = MicState::ready;
+        chat.transcript = words;
+        ++chat.transcript_seq;
+    }
+    R::Kind last() const { return asked.empty() ? R::none : asked.back().kind; }
+    int count(R::Kind k) const {
+        int n = 0;
+        for (const auto & r : asked) {
+            n += r.kind == k;
+        }
+        return n;
+    }
+};
+
+void sends_by_itself() {
+    Tv tv;
+    tv.say("How are you?");
+    tv.run(2.8f);
+    assert(tv.count(R::ask) == 0);  // still time to stop it
+    tv.run(0.4f);
+    assert(tv.count(R::ask) == 1 && tv.asked.back().path == "How are you?" && tv.asked.back().repo == 1);
+    tv.run(10);
+    assert(tv.count(R::ask) == 1);  // once
+}
+
+void circle_stops_it() {
+    Tv tv;
+    tv.say("How are");
+    tv.run(1);
+    tv.press(Action::back);
+    tv.run(10);
+    assert(tv.count(R::ask) == 0);
+    tv.press(Action::jump_next);  // the words are still there
+    assert(tv.count(R::ask) == 1 && tv.asked.back().path == "How are");
+}
+
+void r2_is_at_once() {
+    Tv tv;
+    tv.say("Now");
+    tv.run(0.5f);
+    tv.press(Action::jump_next);
+    assert(tv.count(R::ask) == 1);
+    tv.run(10);
+    assert(tv.count(R::ask) == 1);
+}
+
+void talking_more_waits_for_all_of_it() {
+    Tv tv;
+    tv.say("What is the capital");
+    tv.run(1.5f);
+    tv.say("of France?");
+    assert(tv.count(R::ask) == 0);
+    tv.run(3.2f);
+    assert(tv.count(R::ask) == 1 && tv.asked.back().path == "What is the capital of France?");
+}
+
+void anything_else_stops_it() {
+    // Another page, the other devices' view, a question on the screen, the keyboard, the library.
+    for (const Action a : { Action::page_next, Action::menu, Action::north, Action::confirm, Action::west }) {
+        Tv tv;
+        tv.say("Keep this");
+        tv.run(1);
+        tv.press(a);
+        tv.run(6);
+        assert(tv.count(R::ask) == 0);
+    }
+    Tv devices;
+    devices.say("Keep this");
+    hui::InputFrame right;
+    right.connected = true;
+    right.nav = hui::Direction::right;
+    devices.frame(right);
+    devices.run(6);
+    assert(devices.count(R::ask) == 0);
+    // The model went away.
+    Tv lost;
+    lost.say("Keep this");
+    lost.run(1);
+    lost.live.state = ServerState::failed;
+    lost.run(6);
+    assert(lost.count(R::ask) == 0);
+}
+
+void nothing_said_nothing_sent() {
+    for (const MicState bad : { MicState::muted, MicState::silent, MicState::failed }) {
+        Tv tv;
+        tv.hold(Action::jump_prev, 1);
+        tv.frame();
+        tv.chat.mic = bad;
+        tv.run(8);
+        assert(tv.count(R::ask) == 0);
+    }
+    Tv empty;
+    empty.say("");
+    empty.run(8);
+    assert(empty.count(R::ask) == 0);
+    // Circle while L2 is down drops the take.
+    Tv dropped;
+    dropped.hold(Action::jump_prev, 0.5f);
+    hui::InputFrame in;
+    in.connected = true;
+    in.held = hui::action_bit(Action::jump_prev);
+    in.pressed = hui::action_bit(Action::back);
+    dropped.frame(in);
+    assert(dropped.last() == R::talk_cancel);
+}
+
+void typed_text_waits_for_r2() {
+    Tv tv;
+    tv.press(Action::west);  // an example question goes into the box
+    tv.run(10);
+    assert(tv.count(R::ask) == 0);
+    tv.press(Action::jump_next);
+    assert(tv.count(R::ask) == 1 && tv.asked.back().repo == 0);
+}
+
+void switched_off() {
+    Tv tv;
+    Settings s;
+    s.send_on_release = false;
+    tv.dash.set_settings(s);
+    tv.say("How are you?");
+    tv.run(10);
+    assert(tv.count(R::ask) == 0);
+    tv.press(Action::jump_next);
+    assert(tv.count(R::ask) == 1);
+}
+
+void no_model_keeps_it() {
+    for (const ServerState state : { ServerState::no_model, ServerState::loading }) {
+        Tv tv;
+        tv.live.state = state;
+        tv.say("Later");
+        tv.run(8);
+        assert(tv.count(R::ask) == 0);
+        tv.live.state = ServerState::ready;  // ready now: it does not go off by itself, long after
+        tv.run(8);
+        assert(tv.count(R::ask) == 0);
+        tv.press(Action::jump_next);
+        assert(tv.count(R::ask) == 1);
+    }
+}
+
+void while_it_answers() {
+    Tv tv;
+    tv.chat.answering = true;
+    tv.say("And then?");
+    tv.run(4);
+    assert(tv.count(R::ask) == 0);  // it waits for the reply
+    tv.chat.answering = false;
+    tv.run(0.1f);
+    assert(tv.count(R::ask) == 1);
+}
+
+// The first-start guide through the real dashboard: what it asks of the app.
+void guide() {
+    Tv tv;
+    tv.live.models.clear();
+    tv.live.model_label.clear();
+    tv.live.model_file.clear();
+    tv.live.state = ServerState::no_model;
+    tv.live.drives = { { "Internal storage", "/data/PS5LM/models", 400, 800 } };
+    tv.run(0.1f);
+    tv.asked.clear();
+    tv.dash.begin_guide(true);
+    assert(tv.dash.guiding());
+    std::string note;
+    assert(tv.dash.take_guide_note(&note) && note.find("step=pick") != std::string::npos);
+    tv.run(0.1f);
+    assert(tv.count(R::check_online) == 1);
+    tv.press(Action::menu);       // nothing but the guide's own buttons
+    tv.press(Action::page_next);
+    assert(tv.asked.size() == 1 && tv.dash.page() == Dashboard::kHomePage);
+    tv.press(Action::confirm);
+    assert(tv.last() == R::suggested_download && tv.asked.back().repo == 0 && tv.asked.back().file == 1 &&
+           tv.asked.back().path == "/data/PS5LM/models");
+    Download d;
+    d.repo = kSuggestions[0].repo;
+    d.file = kSuggestions[0].model.file;
+    d.dir = "/data/PS5LM/models";
+    d.bytes = kSuggestions[0].model.bytes;
+    d.state = DownloadState::running;
+    tv.market.downloads = { d };
+    // A take is shown, not kept and not sent.
+    tv.say("What should I cook tonight?");
+    tv.run(8);
+    assert(tv.count(R::ask) == 0 && tv.dash.guiding());
+    tv.press(Action::confirm);  // the question
+    tv.press(Action::confirm);  // as it is: nothing to save
+    assert(tv.count(R::settings) == 0);
+    tv.run(2);
+    assert(tv.count(R::load) == 0);
+    // The download is saved while the screen sleeps: it loads all the same.
+    tv.market.downloads[0].state = DownloadState::done;
+    ModelRow m;
+    m.file = "/data/PS5LM/models/" + std::string(kSuggestions[0].model.file);
+    m.label = "Qwen3.8-27B-UD-Q2_K_XL";
+    m.fits = true;
+    tv.live.models.push_back(m);
+    tv.dash.set_live(tv.live);
+    tv.dash.set_market(tv.market);
+    tv.dash.update_unseen(1.0f / 60);
+    const R load = tv.dash.take_request();
+    assert(load.kind == R::load && load.path == m.file);
+    assert(tv.dash.take_guide_note(&note) && note.find("step=welcome") != std::string::npos);
+
+    // The next process: the welcome, the settings once it is ready, and the first message, not the guide's take.
+    Tv next;
+    next.asked.clear();
+    next.dash.restore_guide(parse_guide(note));
+    next.dash.begin_guide(false);
+    assert(!next.dash.guiding());
+    next.run(0.2f);
+    assert(next.count(R::settings) == 1 && next.dash.settings().auto_load && next.dash.settings().default_model == next.live.model_file);
+    next.say("Hello");
+    next.run(3.5f);
+    assert(next.count(R::ask) == 1 && next.asked.back().path == "Hello");
+}
+
+// What was said to try the microphone is not left in the message box.
+void guide_take_stays_in_the_guide() {
+    Tv tv;
+    GuideNote note;
+    note.step = GuideStep::mic;
+    note.model = "Qwen 3.8 27B";
+    tv.dash.restore_guide(note);
+    tv.dash.begin_guide(false);
+    assert(tv.dash.guiding());
+    tv.say("Testing, one two");
+    tv.run(1);
+    tv.press(Action::west);  // skip
+    assert(!tv.dash.guiding());
+    tv.press(Action::jump_next);
+    tv.run(5);
+    assert(tv.count(R::ask) == 0);
+}
+
+// Skipped with the download under way: one question when the model is there.
+void offer() {
+    for (const bool yes : { true, false }) {
+        Tv tv;
+        tv.live.state = ServerState::no_model;
+        tv.live.models[0].current = false;
+        tv.live.model_file.clear();
+        tv.dash.restore_guide({ true, GuideStep::none, "Qwen 3.8 27B", "/data/PS5LM/models", true });
+        tv.dash.begin_guide(false);
+        tv.run(0.2f);
+        tv.asked.clear();
+        tv.press(yes ? Action::confirm : Action::back);
+        assert(tv.count(R::load) == (yes ? 1 : 0));
+        tv.press(Action::back);  // the question is gone either way
+        assert(tv.count(R::load) == (yes ? 1 : 0));
+    }
+}
+
+// No models at all: Cross on Home goes to the ones to get.
+void empty_library() {
+    Tv tv;
+    tv.live.models.clear();
+    tv.live.state = ServerState::no_model;
+    tv.run(0.1f);
+    tv.press(Action::confirm);
+    assert(tv.dash.page() == Dashboard::kModelsPage);
+    tv.press(Action::confirm);
+    assert(tv.last() == R::suggested_download && tv.asked.back().file != 1);
+}
+
+}  // namespace
+
+int main() {
+    sends_by_itself();
+    circle_stops_it();
+    r2_is_at_once();
+    talking_more_waits_for_all_of_it();
+    anything_else_stops_it();
+    nothing_said_nothing_sent();
+    typed_text_waits_for_r2();
+    switched_off();
+    no_model_keeps_it();
+    while_it_answers();
+    guide();
+    guide_take_stays_in_the_guide();
+    offer();
+    empty_library();
+    std::puts("dashboard_test: ok");
+    return 0;
+}

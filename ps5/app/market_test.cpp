@@ -28,6 +28,7 @@ struct Gguf {
 };
 
 std::atomic<int> g_http_calls{ 0 };
+std::atomic<int> g_http_status{ 0 };  // PS5LM Voice: what every request answers instead, or 0
 std::string      g_tree_json;
 std::string      g_head_bytes;
 
@@ -47,6 +48,10 @@ FetchResult https_get(const std::string & url, const std::string & /*range*/,
                       const std::function<bool(const char *, size_t)> & sink, int /*tmpl*/, size_t /*buffer*/) {
     g_http_calls.fetch_add(1);
     FetchResult r;
+    if (g_http_status != 0) {
+        r.status = g_http_status;
+        return r;
+    }
     std::string body;
     if (url.find("/api/models?filter=gguf") != std::string::npos) {
         body = R"([{"id":"test/split-moe","downloads":100}])";
@@ -243,6 +248,20 @@ int main() {
         assert(mkt.snapshot().repos[0].files[0].fits == 0);
         assert(g_http_calls.load() == calls_before_replan);
     }  // ~Market() joins browse/plan/worker threads deterministically (no sleep_for needed).
+
+    // PS5LM Voice: whether huggingface.co answers: any answer from the file server counts, no connection (-1), a
+    // redirect that leads nowhere (302) and a server in trouble do not.
+    for (const auto & [status, online] : { std::pair{ 206, 1 }, { 200, 1 }, { 404, 1 }, { 429, 1 }, { -1, 0 }, { 302, 0 }, { 503, 0 } }) {
+        ps5lm::Market mkt;
+        assert(mkt.snapshot().online == -1);
+        g_http_status = status;
+        mkt.check_online();
+        for (int i = 0; i < 500 && (mkt.snapshot().asking_online || mkt.snapshot().online == -1); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        assert(mkt.snapshot().online == online);
+    }
+    g_http_status = 0;
 
     // Clean up any temp files created by Market::save_queue / worker fetch.
     unlink((std::string(tmpdir) + "/downloads.json").c_str());

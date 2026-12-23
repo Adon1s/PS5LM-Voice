@@ -101,6 +101,8 @@ clang++ -std=c++20 -O2 -Wall -Wextra -Werror -I"$ui/src" -Ips5/app \
     ps5/app/usb_input_test.cpp ps5/app/usb_input.cpp "$ui/src/core/input.cpp" \
     -o "$output/tools/usb_input_test"
 "$output/tools/usb_input_test"
+# PS5LM Voice: the first-start guide, push-to-talk and the wait before a take is sent.
+run_with_timeout 600 bash scripts/test-dashboard.sh "$output/tools/dashboard-test"
 llama="$root/third_party/llama.cpp"
 llama_revision=$(git ls-tree HEAD third_party/llama.cpp | awk '{print $3}')
 [[ -f "$llama/CMakeLists.txt" && $(git -C "$llama" rev-parse HEAD) == "$llama_revision" ]] || {

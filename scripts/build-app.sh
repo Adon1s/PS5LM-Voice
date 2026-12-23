@@ -251,7 +251,7 @@ done
 for pid in "${kit_pending[@]}"; do wait "$pid"; done
 rm -f "$obj/libps5lm_kit.a"
 "$sdk/bin/llvm-ar" rcs "$obj/libps5lm_kit.a" "${kit_objects[@]}"
-for src in display dashboard stats usb_input; do
+for src in display dashboard guide stats usb_input; do
     cxx -fexceptions -fcxx-exceptions "${kitflags[@]}" -c "$root/ps5/app/$src.cpp" -o "$obj/$src.o"
 done
 
@@ -330,7 +330,7 @@ mapfile -t libs < <(find "$out/llama" -name '*.a' | sort)
 "$sdk/bin/prospero-lld" "${radv_linker_script[@]}" --eh-frame-hdr "${radv_link_flags[@]}" \
     --version-script "$vk/tooling/native/app-symbols.map" --exclude-libs=ALL "${heap_link[@]}" \
     -e _start -o "$out/llvm-pie.elf" \
-    "$obj/app_crt.o" "$obj/app_cpp_runtime.o" "$obj/main.o" "$obj/display.o" "$obj/model_plan.o" "$obj/fleet_worker.o" "$obj/settings.o" "$obj/report.o" "$obj/storage.o" "$obj/log_sink.o" "$obj/probes.o" "$obj/mic_probe.o" "$obj/stt.o" "$obj/stt_audio.o" "$obj/sysmem.o" "$obj/sysmem_rules.o" "$obj/sysmem_gpu.o" "$obj/chat.o" "$obj/chat_history.o" "$obj/whisper.o" "$obj/whisper_aneforge.o" "$obj/fetch.o" "$obj/market.o" "$obj/ftp_writer.o" "$obj/rpc_cache_writer.o" "$obj/rpc_park_writer.o" "$obj/prompt_cache_writer.o" "$obj/heap_info.o" "$obj/vision_warmup.o" "$obj/activity.o" "$obj/sha256.o" "$obj/dashboard.o" "$obj/stats.o" "$obj/usb_input.o" \
+    "$obj/app_crt.o" "$obj/app_cpp_runtime.o" "$obj/main.o" "$obj/display.o" "$obj/model_plan.o" "$obj/fleet_worker.o" "$obj/settings.o" "$obj/report.o" "$obj/storage.o" "$obj/log_sink.o" "$obj/probes.o" "$obj/mic_probe.o" "$obj/stt.o" "$obj/stt_audio.o" "$obj/sysmem.o" "$obj/sysmem_rules.o" "$obj/sysmem_gpu.o" "$obj/chat.o" "$obj/chat_history.o" "$obj/whisper.o" "$obj/whisper_aneforge.o" "$obj/fetch.o" "$obj/market.o" "$obj/ftp_writer.o" "$obj/rpc_cache_writer.o" "$obj/rpc_park_writer.o" "$obj/prompt_cache_writer.o" "$obj/heap_info.o" "$obj/vision_warmup.o" "$obj/activity.o" "$obj/sha256.o" "$obj/dashboard.o" "$obj/guide.o" "$obj/stats.o" "$obj/usb_input.o" \
     --start-group "${libs[@]}" "$obj/libps5lm_kit.a" "$obj/libps5app_compat.a" "${heap_lib[@]}" "$out/gl/libps5lm_gl.a" --end-group \
     "$out/stubs/libSceAgc.so" "$out/stubs/libSceAgcDriver.so" "$out/stubs/libSceAmpr.so" "$out/stubs/libSceMouse.so" "$out/stubs/libSceAudioIn.so" \
     "${radv_link_inputs[@]}" \

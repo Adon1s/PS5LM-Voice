@@ -79,6 +79,8 @@ struct MarketView {
     std::vector<Download> downloads;  // the queue, oldest first
     int         saved = 0;       // downloads finished since the app started
     std::string note;            // the last download refused or finished, for the Get models page
+    int         online = -1;     // PS5LM Voice: huggingface.co answered (1) or did not (0) when last asked, -1 not asked
+    bool        asking_online = false;  // ... and it is being asked now
 };
 
 class Market {
@@ -101,6 +103,7 @@ class Market {
     MarketView snapshot();
 
     void search(const std::string & query);
+    void check_online();  // PS5LM Voice: for the first-start guide, before a download is offered
     void open_repo(int index);
     void plan_file(int repo, int file);  // reads its header (16 MiB range request)
     bool job(int repo, int file, const std::string & dir, MarketJob * out);
@@ -130,6 +133,7 @@ class Market {
     Settings    settings_;
     std::string cache_dir_ = "/data/PS5LM/cache/prompts";
     std::atomic<bool> browsing_{ false };
+    std::atomic<bool> asking_{ false };    // check_online() runs
     struct PlanJob { std::string repo, file; uint64_t bytes = 0; uint64_t total_bytes = 0; };
     std::vector<PlanJob> plans_;           // fit checks asked for, newest last
     std::atomic<bool> planning_{ false };  // their thread runs
@@ -139,6 +143,7 @@ class Market {
     std::thread       browse_thread_;
     std::thread       plan_thread_;
     std::thread       worker_thread_;
+    std::thread       online_thread_;
 };
 
 }  // namespace ps5lm

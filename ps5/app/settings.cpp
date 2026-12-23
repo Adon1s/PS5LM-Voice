@@ -70,6 +70,7 @@ Settings load_settings(const char * path) {
     read_bool(j, "report_explained", s.report_explained);
     read_u32(j, "screen_sleep_min", s.screen_sleep_min);  // PS5LM Voice
     read_u32(j, "system_mib", s.system_mib);              // PS5LM Voice
+    read_bool(j, "send_on_release", s.send_on_release);   // PS5LM Voice
 
     const Settings defaults;
     if (s.ctx_cap == 0) {
@@ -105,6 +106,7 @@ bool save_settings(const char * path, const Settings & s) {
         { "scratch_limit_gib", s.scratch_limit_gib }, { "download_dir", s.download_dir },
         { "report_kernel_log", s.report_kernel_log }, { "report_explained", s.report_explained },
         { "screen_sleep_min", s.screen_sleep_min }, { "system_mib", s.system_mib },
+        { "send_on_release", s.send_on_release },
     };
     std::ofstream out(path);
     out << j.dump(2) << "\n";

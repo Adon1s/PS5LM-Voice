@@ -19,6 +19,12 @@ namespace ps5lm {
 
 constexpr const char * kFullRoot = "/data/PS5LM";
 constexpr const char * kAppRoot  = "/download0/PS5LM";
+// PS5LM Voice, a test switch: PS5LM_FIRST_START_TEST=1 in /data/PS5LM/env.txt
+// makes this folder the root, so the app starts as on a console it was never
+// used on (the first-start guide) without touching the real models, settings
+// or app-args.txt. Its log and its request files are in there too. Taking the
+// line out and starting again brings everything back.
+constexpr const char * kTestRoot = "/data/PS5LM/first-start-test";
 
 // The title's own folders as this process sees them. In the sandbox they are
 // /app0 (the app as installed) and /download0. OnionHEN answers the request
@@ -34,6 +40,7 @@ std::string sandbox_path(const std::string & path);   // "/app0/assets", in the 
 void                set_data_root(const std::string & root);
 const std::string & data_root();
 bool                app_storage();  // the root is the app's own storage
+bool                first_start_test();  // PS5LM Voice: the root is kTestRoot
 std::string         data_path(const std::string & name);  // data_root() + "/" + name
 
 // The app's own storage: its size from sce_sys/param.json (16 GiB when the file

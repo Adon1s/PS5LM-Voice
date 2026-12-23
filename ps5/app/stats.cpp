@@ -86,6 +86,11 @@ std::vector<Drive> drives_from_metrics(const std::string & text) {
             out.push_back({ drive_name(mount), mount + "/PS5LM/models", free, total });
         }
     }
+    // PS5LM Voice: the first-start test keeps to its own folder, on internal storage.
+    if (first_start_test()) {
+        out.resize(1);
+        out[0].models = data_path("models");
+    }
     // Without full storage the app's own storage stands in for internal storage.
     if (app_storage()) {
         out[0] = { "App storage", std::string(kAppRoot) + "/models", app_storage_free_gib(), app_storage_size() / kGiB };

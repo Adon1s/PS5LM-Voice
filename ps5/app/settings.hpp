@@ -27,6 +27,8 @@ struct Settings {
     uint32_t    screen_sleep_min  = 0;      // PS5LM Lean: the screen sleeps after this many minutes without a button, 0 never
     uint32_t    system_mib        = 0;      // PS5LM Voice: MiB of the system's memory a model may borrow, 0 (off), 128,
                                             // 256 or 512, from the next load; PS5LM_SYSTEM_MIB in env.txt wins (sysmem.hpp)
+    bool        send_on_release   = true;   // PS5LM Voice: what was said with L2 is sent by itself after a short wait;
+                                            // off, R2 sends it
 
     bool operator==(const Settings &) const = default;
 };

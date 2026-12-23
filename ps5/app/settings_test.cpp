@@ -36,6 +36,7 @@ int main() {
     custom.report_explained  = true;
     custom.screen_sleep_min  = 15;
     custom.system_mib        = 256;
+    custom.send_on_release   = false;
     assert(ps5lm::save_settings(path.c_str(), custom));
     assert(ps5lm::load_settings(path.c_str()) == custom);
 
@@ -69,7 +70,8 @@ int main() {
             "scratch_limit_gib": 3.5,
             "download_dir": {"path": "/data"},
             "report_kernel_log": null,
-            "report_explained": 0
+            "report_explained": 0,
+            "send_on_release": "off"
         })";
     }
     assert(ps5lm::load_settings(path.c_str()) == defaults);
@@ -155,6 +157,13 @@ int main() {
         std::ofstream(path) << "{ \"system_mib\": " << bad << " }";
         assert(ps5lm::load_settings(path.c_str()).system_mib == 0);
     }
+
+    // 9. PS5LM Voice: a settings file from before the switch sends on release; only a real false turns it off.
+    assert(defaults.send_on_release);
+    std::ofstream(path) << "{ \"auto_load\": true }";
+    assert(ps5lm::load_settings(path.c_str()).send_on_release);
+    std::ofstream(path) << "{ \"send_on_release\": false }";
+    assert(!ps5lm::load_settings(path.c_str()).send_on_release);
 
     unlink(path.c_str());
     rmdir(dir);

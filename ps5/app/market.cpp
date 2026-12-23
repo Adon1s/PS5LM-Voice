@@ -154,12 +154,13 @@ Market::~Market() {
         stop_          = 1;
         plans_.clear();
     }
-    std::thread browse_t, plan_t, worker_t;
+    std::thread browse_t, plan_t, worker_t, online_t;
     {
         std::lock_guard<std::mutex> tlock(thread_mu_);
         browse_t = std::move(browse_thread_);
         plan_t   = std::move(plan_thread_);
         worker_t = std::move(worker_thread_);
+        online_t = std::move(online_thread_);
     }
     if (browse_t.joinable()) {
         browse_t.join();
@@ -169,6 +170,9 @@ Market::~Market() {
     }
     if (worker_t.joinable()) {
         worker_t.join();
+    }
+    if (online_t.joinable()) {
+        online_t.join();
     }
 }
 
@@ -337,6 +341,7 @@ MarketView Market::snapshot() {
     std::lock_guard<std::mutex> lock(mutex_);
     MarketView v = view_;
     v.busy = browsing_;
+    v.asking_online = asking_;
     return v;
 }
 
@@ -403,6 +408,36 @@ void Market::search(const std::string & query) {
         view_.repos = repos;
         view_.open = -1;
         view_.status = !error.empty() ? error : repos.empty() ? "Nothing found" : "";
+    });
+}
+
+// The first KiB of a Suggested file, the way a download asks for it: that also
+// finds a DNS that lets huggingface.co through but not the server it sends
+// file requests to. Any answer from there counts, an error for this file too.
+void Market::check_online() {
+    if (shutting_down_ || asking_.exchange(true)) {
+        return;
+    }
+    std::lock_guard<std::mutex> tlock(thread_mu_);
+    if (shutting_down_) {
+        asking_ = false;
+        return;
+    }
+    if (online_thread_.joinable()) {
+        online_thread_.join();
+    }
+    online_thread_ = std::thread([this] {
+        const Suggestion & s = kSuggestions[0];
+        const FetchResult r = https_get(std::string(kHub) + "/" + s.repo + "/resolve/" + s.revision + "/" + s.model.file,
+                                        "bytes=0-1023", [](const char *, size_t) { return false; }, -1, 4096);
+        const bool yes = (r.status >= 200 && r.status < 300) || (r.status >= 400 && r.status < 500);
+        ps5lm::log_line("huggingface.co %s (HTTP %d%s%s)\n", yes ? "answers" : "does not answer", r.status,
+                        r.error.empty() ? "" : ", ", r.error.c_str());
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            view_.online = yes ? 1 : 0;
+        }
+        asking_ = false;
     });
 }
 

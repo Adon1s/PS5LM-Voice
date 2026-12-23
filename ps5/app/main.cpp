@@ -158,6 +158,9 @@ constexpr int          kPort        = 8081;
 // Both homes' models are listed: a model saved to the app's storage still
 // loads once full storage opens.
 std::vector<std::string> model_dirs() {
+    if (ps5lm::first_start_test()) {
+        return { g_files.models };
+    }
     return { "/data/PS5LM/models", sandbox_path("/download0/PS5LM/models"), "/mnt/ext0/PS5LM/models",
              "/mnt/usb0/PS5LM/models", "/mnt/usb1/PS5LM/models", "/mnt/usb0", "/mnt/usb1" };
 }
@@ -956,6 +959,13 @@ int main(int, char **) {
     const std::string data = open_data(title);
     const bool full = data.rfind("closed", 0) != 0;
     set_data_root(full ? kFullRoot : kAppRoot);
+    // PS5LM Voice: the test of a first start, in a folder of its own (storage.hpp).
+    if (full) {
+        const std::vector<std::string> real_env = read_lines(std::string(kFullRoot) + "/env.txt");
+        if (std::find(real_env.begin(), real_env.end(), "PS5LM_FIRST_START_TEST=1") != real_env.end()) {
+            set_data_root(ps5lm::kTestRoot);
+        }
+    }
     g_files = Files(data_root());
     mkdir(data_root().c_str(), 0777);
     // stdout and stderr to a file the PC can fetch over FTP, through the log
@@ -971,6 +981,11 @@ int main(int, char **) {
     }
     ps5lm::log_line("/data %s\n", data.c_str());
     ps5lm::log_line("files in %s\n", storage_line(data).c_str());
+    if (ps5lm::first_start_test()) {
+        ps5lm::log_line("first-start test (PS5LM_FIRST_START_TEST=1 in %s/env.txt): the real models and settings are left alone\n",
+                        kFullRoot);
+        notify("PS5LM Voice: first-start test. Your own models and settings are not used");
+    }
     if (!sandbox_path("").empty()) {
         ps5lm::log_line("the HEN moved the app out of its sandbox; /app0 is %s\n", sandbox_path("/app0").c_str());
     } else if (access("/app0/eboot.bin", F_OK) != 0) {
@@ -1325,9 +1340,19 @@ int main(int, char **) {
         clear_prompt_cache_dir();
     }
     // Without full storage, downloads go where the app can write.
-    if (app_storage() && models.settings.download_dir.rfind(kFullRoot, 0) == 0) {
+    if ((app_storage() || ps5lm::first_start_test()) && models.settings.download_dir.rfind(kFullRoot, 0) == 0) {
         models.settings.download_dir = g_files.models;
     }
+    // PS5LM Voice: the first-start guide (guide.hpp). It comes up by itself only on a console nobody has used the app
+    // on: no guide.txt, no settings saved, nothing downloaded or loaded by hand, and (once they are read) no models.
+    const std::string guide_file = data_path("guide.txt");
+    const auto has_bytes = [](const std::string & path) {
+        struct stat st = {};
+        return stat(path.c_str(), &st) == 0 && st.st_size > 0;
+    };
+    const bool maybe_first = screen_up && !has_bytes(guide_file) && !has_bytes(g_files.settings) &&
+                             !has_bytes(data_path("downloads.json")) && !has_bytes(g_files.args);
+    dash.restore_guide(ps5lm::parse_guide(read_text(guide_file, 4096)));
     // The model about to load, by name, for Home while the GPU opens.
     {
         std::vector<std::string> next = read_lines(g_files.args);
@@ -1427,7 +1452,7 @@ int main(int, char **) {
             models.start(path, args, stats, model_part);
         } else {
             stats.set_state(ServerState::no_model);
-            if (models.rows.empty()) {
+            if (models.rows.empty() && !maybe_first && !dash.guiding()) {  // the guide says it better
                 notify(("PS5LM Voice: no models; copy a .gguf to " + g_files.models + " or PS5LM/models on a USB drive").c_str());
             }
         }
@@ -1445,7 +1470,7 @@ int main(int, char **) {
         int64_t at = start;
         while (screen_up && !booted) {
             const int64_t now = hui::sys::monotonic_us();
-            if (now - start > 1200000) {
+            if (now - start > 1200000 && !maybe_first) {  // a first start keeps the splash until the guide is there
                 dash.set_busy("");
             }
             dash.set_live(stats.snapshot());
@@ -1497,7 +1522,16 @@ int main(int, char **) {
     // Downloads left queued or running carry on, on their own page.
     unlink(data_path("download.txt").c_str());  // the queue file replaced this one (v0.7.0)
     market.load_queue();
+    dash.set_live(stats.snapshot());
+    dash.set_market(market.snapshot());
+    dash.begin_guide(maybe_first && models.rows.empty() && models.running.empty());
+    if (dash.guiding()) {
+        ps5lm::log_line("first-start guide: on the screen\n");
+    }
     for (const auto & d : market.snapshot().downloads) {
+        if (dash.guiding()) {
+            break;  // it shows its own
+        }
         // Running already, maybe: the queue's thread starts it at once.
         if (d.state == DownloadState::queued || d.state == DownloadState::running) {
             dash.show_downloads();
@@ -1718,6 +1752,14 @@ int main(int, char **) {
         } else if (rescanning) {
             rescanning = false;
             dash.set_busy("");
+        }
+        // PS5LM Voice: the guide goes on without the screen too (the sleep timer), and where it is goes to guide.txt
+        // before anything it asked for happens: a load restarts the app.
+        if (!screen_up) {
+            dash.update_unseen(dt);
+        }
+        if (std::string note; dash.take_guide_note(&note)) {
+            std::ofstream(guide_file) << note;
         }
         // A restart asked for a few frames ago, once the busy screen is up.
         if (restart_at != 0 && n >= restart_at) {
@@ -1976,12 +2018,20 @@ int main(int, char **) {
                         jobs.push_back({ s.repo, f->file, f->sha256, dir, f->bytes, f->save_as ? f->save_as : "", s.revision });
                     }
                 }
-                if (!market.enqueue(jobs, free_gib(dir))) {
+                const bool queued = market.enqueue(jobs, free_gib(dir));
+                if (!queued) {
                     notify(("PS5LM Voice: " + market.snapshot().note).c_str());
+                }
+                if (req.file == 1) {  // PS5LM Voice: from the first-start guide, which stays on the screen
+                    if (!queued) {
+                        dash.refuse_guide(market.snapshot().note);
+                    }
+                    break;
                 }
                 dash.show_downloads();
                 break;
             }
+            case Dashboard::Request::check_online: market.check_online(); break;  // PS5LM Voice: the guide
             case Dashboard::Request::download_pause: market.pause(req.repo); break;
             case Dashboard::Request::download_resume: market.resume(req.repo); break;
             case Dashboard::Request::download_remove: market.remove(req.repo); break;

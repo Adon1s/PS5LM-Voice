@@ -81,6 +81,7 @@ constexpr float kChatPitch = kChatSize + 9;  // a line of it
 constexpr int   kNewestLines = 14;     // the other devices' newest answer: its lines, at most
 constexpr int   kBoxLines = 4;         // the message box grows to this many lines
 constexpr int   kMeterBars = 56;       // the take's level, twenty a second: the last 2.8 s
+constexpr float kSendWait = 3.0f;      // PS5LM Voice: seconds to stop what was said before it sends itself
 
 Rect home_panel() {
     const float x = kLeft + kHomeRailW + kHomeGap;
@@ -110,7 +111,8 @@ constexpr int          kMarketChipCount = 7;
 // ---- Settings -------------------------------------------------------------------
 
 enum class Setting : int { auto_load, default_model, ctx_cap, kv_type, disk_cache, disk_cache_mib, sounds, tools, introspect, scratch_limit, clear_scratch, download_dir,
-                           storage, debug_report, report_kernel_log, screen_off, screen_reload, screen_sleep, system_memory };
+                           storage, debug_report, report_kernel_log, screen_off, screen_reload, screen_sleep, system_memory,
+                           send_on_release, run_guide };
 
 struct SettingRow {
     Setting      id;
@@ -141,8 +143,9 @@ constexpr SettingCategory kCategories[] = {
       4 },
     { "Startup",
       { { Setting::auto_load, "Load a model at launch", "Off: the app opens and waits for a choice" },
-        { Setting::default_model, "Model to load", "One of the models on this PS5" } },
-      2 },
+        { Setting::default_model, "Model to load", "One of the models on this PS5" },
+        { Setting::run_guide, "First-start guide", "Pick a model, try the microphone, choose when the screen sleeps. It deletes nothing" } },
+      3 },
     { "Model",
       { { Setting::ctx_cap, "Longest context", "The longest that fits, up to this; applies at the next load" },
         { Setting::kv_type, "Context cache", "Auto picks the best that fits; a fixed type trades length for quality" },
@@ -150,10 +153,12 @@ constexpr SettingCategory kCategories[] = {
         { Setting::disk_cache_mib, "Disk cache limit", "SSD space reserved for saved prompt cache files (2 GB - 32 GB)" } },
       4 },
     { "Chat",
-      { { Setting::tools, "File tools", "The browser chat may read and write files in /data/PS5LM/scratch" },
+      { { Setting::send_on_release, "Send when you let go of L2",
+          "Your words go to the model after 3 seconds; Circle stops it. Off: R2 sends them" },
+        { Setting::tools, "File tools", "The browser chat may read and write files in /data/PS5LM/scratch" },
         { Setting::scratch_limit, "Warn above", "A notification when that folder grows past this" },
         { Setting::clear_scratch, "Clear the scratch folder", "Deletes everything the chat's tools wrote" } },
-      3 },
+      4 },
     { "Sound and storage",
       { { Setting::sounds, "Sounds", "Interface sounds on the TV" },
         { Setting::download_dir, "Save downloads to", "Internal storage, or PS5LM/models on an M.2 or USB drive" },
@@ -578,13 +583,14 @@ std::string setting_text(const Settings & s, Setting id, const std::vector<Model
 
 bool is_toggle(Setting id) {
     return id == Setting::auto_load || id == Setting::sounds || id == Setting::tools || id == Setting::introspect
-        || id == Setting::report_kernel_log;
+        || id == Setting::report_kernel_log || id == Setting::send_on_release;
 }
 
 bool & toggle_ref(Settings & s, Setting id) {
     switch (id) {
         case Setting::auto_load:         return s.auto_load;
         case Setting::sounds:            return s.sounds;
+        case Setting::send_on_release:   return s.send_on_release;
         case Setting::introspect:        return s.introspect;
         case Setting::report_kernel_log: return s.report_kernel_log;
         default:                         return s.tools;
@@ -598,7 +604,7 @@ bool toggle_value(const Settings & s, Setting id) {
 // A row that does something when pressed, with no value of its own.
 bool is_action(Setting id) {
     return id == Setting::clear_scratch || id == Setting::debug_report || id == Setting::screen_off ||
-           id == Setting::screen_reload;
+           id == Setting::screen_reload || id == Setting::run_guide;
 }
 
 // Used and whole size of the app's storage, from its drive, as the row shows it.
@@ -778,6 +784,14 @@ Dashboard::Dashboard(const ui::Fonts & fonts) : fonts_(fonts) {
 }
 
 void Dashboard::open_library() {
+    if (live_.models.empty()) {
+        // PS5LM Voice: nothing to choose from yet: the ones to get.
+        go_to(kModelsPage, nullptr);
+        section_ = kSuggested;
+        in_list_ = true;
+        suggested_cursor_ = 0;
+        return;
+    }
     page_from_ = page_;
     page_ = kModelsPage;
     page_age_ = 0;
@@ -878,6 +892,10 @@ void Dashboard::update(const hui::InputFrame & raw, float dt, ui::Feedback & fee
         update_screen_off(input, dt, feedback);  // PS5LM Lean: the question, then the countdown
     } else if (storage_dialog_) {
         update_storage_dialog(input, feedback);
+    } else if (guide_.covers()) {
+        update_guide(input, feedback);  // PS5LM Voice: the first-start guide takes every button
+    } else if (!prompt_.is_open() && !talking_ && !dialog && offering()) {
+        update_offer(input, feedback);
     } else if (prompt_.is_open()) {
         // PS5LM Lean: the keyboard edits the message box. Send sends it (or
         // holds it until the reply ends); Close keeps what was typed.
@@ -919,6 +937,7 @@ void Dashboard::update(const hui::InputFrame & raw, float dt, ui::Feedback & fee
         update_settings(input, feedback);
     }
     update_chat(input, dt, feedback);  // PS5LM Lean: the take, the transcript, a message that waits
+    tick_guide(dt, &feedback);         // PS5LM Voice: the guide's own steps
     if (prompt_.is_open()) {
         prompt_.field.set_helper(
             input_mode_ == InputMode::keyboard_mouse
@@ -959,14 +978,25 @@ void Dashboard::update(const hui::InputFrame & raw, float dt, ui::Feedback & fee
 
 // PS5LM Lean: Home is a chat with the loaded model. L2 held records, and
 // letting go transcribes into the message box; Triangle types into the same
-// box; R2 sends it. Nothing is sent by itself. Left and right switch the panel
+// box; R2 sends it. PS5LM Voice: what was said also sends itself, kSendWait
+// after it is in the box, unless a button stops it or Settings > Chat says no;
+// what was typed never does. Left and right switch the panel
 // between the chat and the other devices' requests; up and down scroll the
 // chat.
 void Dashboard::update_home(const hui::InputFrame & input, ui::Feedback & feedback) {
     const bool decision = !live_.decision.empty();
-    const MicState mic = chat_.mic;
     if (talking_) {
         return;  // L2 held: only letting go, or Circle, counts (update_chat)
+    }
+    if (send_in_ >= 0 && input.is_pressed(Action::back)) {
+        // PS5LM Voice: not sent after all; the words stay, to change or to send with R2.
+        send_in_ = -1;
+        say("Not sent", "It stays here: R2 sends it, Triangle changes it, Circle clears it", false, 8);
+        feedback.play(Cue::back);
+        return;
+    }
+    if (send_in_ >= 0 && input.pressed != 0 && !input.is_pressed(Action::jump_next)) {
+        send_in_ = -1;  // any other button means something else first; R2 sends at once
     }
     if (devices_ && (input.is_pressed(Action::jump_prev) || input.is_pressed(Action::jump_next) ||
                      input.is_pressed(Action::north) || input.is_pressed(Action::west))) {
@@ -985,23 +1015,7 @@ void Dashboard::update_home(const hui::InputFrame & input, ui::Feedback & feedba
     } else if (devices_) {
         // The other devices' requests: nothing more to do here.
     } else if (input.is_pressed(Action::jump_prev)) {
-        // The talk button. A tap is too short to say anything.
-        if (mic == MicState::off) {
-            say("Talking is off", chat_.note.empty() ? std::string("There is no speech model on this PS5") : chat_.note);
-            feedback.play(Cue::error);
-        } else if (mic == MicState::loading || mic == MicState::recording || mic == MicState::transcribing) {
-            feedback.play(Cue::error);  // the last take is still being written down
-        } else if (!input.is_held(Action::jump_prev)) {
-            say("Hold L2 while you speak", "Let go when you are done; the words land here to check before sending");
-            feedback.play(Cue::error);
-        } else {
-            request_ = { Request::talk_start, {} };
-            talking_ = true;
-            levels_.clear();
-            note_left_ = 0;
-            chat_scroll_ = 0;
-            feedback.play(Cue::select);
-        }
+        press_talk(input, feedback);
     } else if (input.is_pressed(Action::jump_next)) {
         send_box(feedback);
     } else if (input.is_pressed(Action::back)) {
@@ -1056,13 +1070,36 @@ void Dashboard::update_home(const hui::InputFrame & input, ui::Feedback & feedba
     }
 }
 
+// The talk button, on Home and in the guide. A tap is too short to say anything.
+void Dashboard::press_talk(const hui::InputFrame & input, ui::Feedback & feedback) {
+    const MicState mic = chat_.mic;
+    if (mic == MicState::off) {
+        say("Talking is off", chat_.note.empty() ? std::string("There is no speech model on this PS5") : chat_.note);
+        feedback.play(Cue::error);
+    } else if (mic == MicState::loading || mic == MicState::recording || mic == MicState::transcribing) {
+        feedback.play(Cue::error);  // the last take is still being written down
+    } else if (!input.is_held(Action::jump_prev)) {
+        say("Hold L2 while you speak", settings_.send_on_release ? "Let go when you are done; Circle then stops the words from being sent"
+                                                                 : "Let go when you are done; the words land here to check before sending");
+        feedback.play(Cue::error);
+    } else {
+        request_ = { Request::talk_start, {} };
+        talking_ = true;
+        levels_.clear();
+        note_left_ = 0;
+        chat_scroll_ = 0;
+        feedback.play(Cue::select);
+    }
+}
+
 // Every frame, whatever is on the screen: the take ends when L2 comes up (or
 // is dropped when the screen moved away from the chat), a new transcript goes
 // into the box once, and a message held while a reply came is sent.
 void Dashboard::update_chat(const hui::InputFrame & input, float dt, ui::Feedback & feedback) {
     if (talking_) {
-        const bool away = page_ != kHomePage || devices_ || prompt_.is_open() || screen_ask_ != ScreenAsk::none ||
-                          storage_dialog_ || busy() || countdown_ >= 0;
+        const bool there = guide_.covers() ? guide_.step() == GuideStep::mic : page_ == kHomePage && !devices_;
+        const bool away = !there || prompt_.is_open() || screen_ask_ != ScreenAsk::none || storage_dialog_ || busy() ||
+                          countdown_ >= 0;
         if (away || input.is_pressed(Action::back)) {
             talking_ = false;
             request_ = { Request::talk_cancel, {} };
@@ -1085,12 +1122,51 @@ void Dashboard::update_chat(const hui::InputFrame & input, float dt, ui::Feedbac
     }
     if (chat_.transcript_seq != taken_seq_) {
         taken_seq_ = chat_.transcript_seq;
-        if (!chat_.transcript.empty()) {
+        if (guide_.covers()) {
+            // PS5LM Voice: the guide's microphone step only shows it.
+            if (guide_.step() == GuideStep::mic && !chat_.transcript.empty()) {
+                guide_heard_ = chat_.transcript;
+                guide_take_ = true;
+                feedback.play(Cue::notify);
+            }
+        } else if (!chat_.transcript.empty()) {
             // Spoken again before sending: the new words go after the old.
             box_ += (box_.empty() ? "" : " ") + chat_.transcript;
             box_spoken_ = true;
             feedback.play(Cue::notify);
+            if (settings_.send_on_release && can_count_down()) {
+                send_in_ = kSendWait;
+                note_left_ = 0;
+            }
         }
+    }
+    // PS5LM Voice: the words send themselves. Whatever takes the screen away
+    // from the box, or the model away from the chat, stops it; they stay.
+    if (send_in_ >= 0) {
+        if (!can_count_down() || box_.empty()) {
+            send_in_ = -1;
+        } else {
+            const float was = send_in_;
+            send_in_ -= dt;
+            if (send_in_ <= 0) {
+                send_in_ = -1;
+                if (request_.kind == Request::none) {
+                    send_box(feedback);
+                } else {
+                    send_in_ = 0;  // another request is on its way this frame: the next one
+                }
+            } else if (std::ceil(send_in_) < std::ceil(was)) {
+                feedback.play(Cue::focus);  // a tick each second
+            }
+        }
+    }
+    if (chat_.mic != mic_seen_ && guide_.covers()) {
+        // PS5LM Voice: the guide says it on its own screen.
+        if (chat_.mic == MicState::muted || chat_.mic == MicState::silent || chat_.mic == MicState::failed) {
+            guide_take_ = true;
+            feedback.play(Cue::error);
+        }
+        mic_seen_ = chat_.mic;
     }
     if (chat_.mic != mic_seen_) {
         switch (chat_.mic) {
@@ -1121,9 +1197,18 @@ void Dashboard::update_chat(const hui::InputFrame & input, float dt, ui::Feedbac
     }
 }
 
+// PS5LM Voice: what was said may send itself: the box is on the screen with
+// nothing over it, nobody is talking, and a model is there to answer.
+bool Dashboard::can_count_down() const {
+    const bool serving = live_.state == ServerState::ready || live_.state == ServerState::generating;
+    return serving && page_ == kHomePage && !devices_ && !talking_ && !guide_.covers() && !prompt_.is_open() &&
+           screen_ask_ == ScreenAsk::none && countdown_ < 0 && !storage_dialog_ && !busy() && !offering();
+}
+
 // R2, or Send on the keyboard: the box goes to the model, unless a reply is
 // still coming (then it waits for it) or nothing could answer.
 void Dashboard::send_box(ui::Feedback & feedback) {
+    send_in_ = -1;
     const bool serving = live_.state == ServerState::ready || live_.state == ServerState::generating;
     if (box_.empty()) {
         say("Nothing to send yet", "Hold L2 to talk, or press Triangle to type");
@@ -1461,6 +1546,13 @@ void Dashboard::update_settings(const hui::InputFrame & input, ui::Feedback & fe
     // Cross does what the row is: clears, flips a switch, or opens its choices.
     if (id == Setting::screen_off || id == Setting::screen_reload) {
         ask_screen_off(id == Setting::screen_off ? ScreenAsk::off : ScreenAsk::off_reload, "", feedback);
+    } else if (id == Setting::run_guide) {
+        guide_.start();  // PS5LM Voice
+        guide_take_ = false;
+        guide_heard_.clear();
+        page_ = page_from_ = kHomePage;  // where it ends
+        page_age_ = 0;
+        feedback.play(Cue::select);
     } else if (id == Setting::clear_scratch) {
         request_ = { Request::clear_scratch, "" };
         feedback.play(Cue::select);
@@ -1553,21 +1645,25 @@ void Dashboard::draw(DashboardFrame & frame) const {
     gfx::DrawList & scene = frame.scene;
     // A page fades in and settles from a little below, the way a card rises
     // out of a car's dock.
-    const float in = tween::cubic_out(tween::clamp01(page_age_ / 0.32f));
-    scene.push_transform(1.0f, 960, 540, 0, 18.0f * (1.0f - in));
-    scene.push_opacity(in);
-    switch (page_) {
-        case kHomePage: draw_home(scene); break;
-        case kModelsPage: draw_models(scene); break;
-        case kApiPage: draw_api(scene); break;
-        case kConsolePage: draw_console(scene); break;
-        default: draw_settings(scene); break;
+    if (guide_.covers()) {
+        draw_guide(scene);  // PS5LM Voice: the first-start guide has the whole screen
+    } else {
+        const float in = tween::cubic_out(tween::clamp01(page_age_ / 0.32f));
+        scene.push_transform(1.0f, 960, 540, 0, 18.0f * (1.0f - in));
+        scene.push_opacity(in);
+        switch (page_) {
+            case kHomePage: draw_home(scene); break;
+            case kModelsPage: draw_models(scene); break;
+            case kApiPage: draw_api(scene); break;
+            case kConsolePage: draw_console(scene); break;
+            default: draw_settings(scene); break;
+        }
+        scene.pop_opacity();
+        scene.pop_transform();
+        draw_status(scene);
+        draw_dock(scene);
+        draw_hints(scene);
     }
-    scene.pop_opacity();
-    scene.pop_transform();
-    draw_status(scene);
-    draw_dock(scene);
-    draw_hints(scene);
     draw_dialogs(frame.overlay);
     if (picker_ && page_ == kSettingsPage) {
         draw_picker(frame.overlay);
@@ -1635,6 +1731,55 @@ std::vector<Dashboard::ActionHint> Dashboard::current_hints() const {
         return {};  // the dialog has its own
     }
     std::vector<ActionHint> h;
+    if (offering()) {
+        return h;  // PS5LM Voice: the question has its own
+    }
+    if (guide_.covers()) {
+        // PS5LM Voice: the first-start guide's.
+        const Guide::World w = guide_world();
+        const ActionHint skip = { { ui::Button::square, "Skip the guide" }, Action::west };
+        const ActionHint back = { { ui::Button::circle, "Back" }, Action::back };
+        const ActionHint choose = { { ui::Button::dpad, "Choose" }, Action::count };
+        switch (guide_.step()) {
+            case GuideStep::pick:
+                h = { skip };
+                if (w.online != 0 && live_.drives.size() > 1) {
+                    h.push_back({ { ui::Button::triangle, "Another drive" }, Action::north });
+                }
+                if (guide_.can(guide_.cursor(), w)) {
+                    h.push_back(choose);
+                    h.push_back({ { ui::Button::cross, guide_.row(guide_.cursor(), w) ? "Use it" : "Download it" }, Action::confirm });
+                } else if (w.online == 0) {
+                    h.push_back({ { ui::Button::cross, market_.asking_online ? "Asking again" : "Try again" }, Action::confirm });
+                }
+                break;
+            case GuideStep::mic:
+                if (talking_ || chat_.mic == MicState::loading || chat_.mic == MicState::recording) {
+                    h = { { { ui::Button::l2, "Let go when you are done" }, Action::count } };
+                } else {
+                    h = { skip };
+                    if (chat_.mic != MicState::off && chat_.mic != MicState::transcribing) {
+                        h.push_back({ { ui::Button::l2, guide_heard_.empty() ? "Hold to talk" : "Again" }, Action::count });
+                    }
+                    h.push_back({ { ui::Button::cross, "Next" }, Action::confirm });
+                }
+                break;
+            case GuideStep::screen: h = { skip, back, choose, { { ui::Button::cross, "Next" }, Action::confirm } }; break;
+            default: {
+                h = { skip, back };
+                const Download * d = guide_.download(guide_.picked(), w);
+                if (guide_.stuck(w)) {
+                    h.push_back({ { ui::Button::cross, "Pick another" }, Action::confirm });
+                } else if (d && d->state == DownloadState::failed) {
+                    h.push_back({ { ui::Button::cross, "Try again" }, Action::confirm });
+                } else if (d && d->state == DownloadState::paused) {
+                    h.push_back({ { ui::Button::cross, "Carry on" }, Action::confirm });
+                }
+                break;
+            }
+        }
+        return h;
+    }
     if (picker_ && page_ == kSettingsPage) {
         h = { { { ui::Button::circle, "Cancel" }, Action::back },
               { { ui::Button::cross, "Choose" }, Action::confirm } };
@@ -1644,7 +1789,7 @@ std::vector<Dashboard::ActionHint> Dashboard::current_hints() const {
         const MicState mic = chat_.mic;
         const bool can_talk = mic != MicState::off && mic != MicState::loading && mic != MicState::recording &&
                               mic != MicState::transcribing;
-        const char * model = live_.model_label.empty() ? "Choose a model" : "Change model";
+        const char * model = live_.models.empty() ? "Get a model" : live_.model_label.empty() ? "Choose a model" : "Change model";
         if (devices_) {
             h = { { { ui::Button::options, "Screen off" }, Action::menu },
                   { { ui::Button::l1, "Pages", ui::Button::r1 }, Action::page_next },
@@ -1657,12 +1802,15 @@ std::vector<Dashboard::ActionHint> Dashboard::current_hints() const {
             if (can_talk) {
                 h.push_back({ { ui::Button::l2, "Talk more" }, Action::count });
             }
+            const bool counting = send_in_ >= 0;
             h.push_back({ { ui::Button::triangle, "Edit" }, Action::north });
-            h.push_back({ { ui::Button::circle, send_waits_ ? "Don't send" : "Clear" }, Action::back });
+            h.push_back({ { ui::Button::circle, send_waits_ || counting ? "Don't send" : "Clear" }, Action::back });
             if (!send_waits_) {
-                h.push_back({ { ui::Button::r2, "Send" }, Action::jump_next });
+                h.push_back({ { ui::Button::r2, counting ? "Send now" : "Send" }, Action::jump_next });
             }
-            h.push_back({ { ui::Button::cross, model }, Action::confirm });
+            if (!counting) {
+                h.push_back({ { ui::Button::cross, model }, Action::confirm });
+            }
         } else {
             // No room for L1/R1 here: the dock shows the pages.
             h = { { { ui::Button::options, "Screen off" }, Action::menu } };
@@ -1746,6 +1894,9 @@ std::vector<Dashboard::ActionHint> Dashboard::current_hints() const {
         if (id == Setting::screen_off || id == Setting::screen_reload) {
             h = { { { ui::Button::circle, "Back" }, Action::back },
                   { { ui::Button::cross, "Turn off" }, Action::confirm } };
+        } else if (id == Setting::run_guide) {
+            h = { { { ui::Button::circle, "Back" }, Action::back },
+                  { { ui::Button::cross, "Start the guide" }, Action::confirm } };
         } else if (id == Setting::clear_scratch) {
             h = { { { ui::Button::circle, "Back" }, Action::back },
                   { { ui::Button::cross, "Clear" }, Action::confirm } };
@@ -2011,13 +2162,14 @@ void Dashboard::draw_home(gfx::DrawList & l) const {
     // Left, the rail: the model.
     if (!loaded) {
         put(l, f.regular, "Nothing is loaded", x, 164, 22, kInk2);
-        put(l, f.regular, "Choose a model", x, 216, 44, kInk);
+        put(l, f.regular, live_.models.empty() ? "Get a model" : "Choose a model", x, 216, 44, kInk);
         float y = 254;
         for (const auto & s : wrap(f.regular, "It runs on the PS5's GPU and answers every device on your network.", 20, w)) {
             put(l, f.regular, s, x, y, 20, kInk2);
             y += 28;
         }
-        put(l, f.regular, format("%.0f models on this PS5", (double) live_.models.size()), x, y + 6, 20, kInk3);
+        put(l, f.regular, live_.models.empty() ? std::string("No models on this PS5 yet")
+                                               : format("%.0f models on this PS5", (double) live_.models.size()), x, y + 6, 20, kInk3);
         if (!live_.address.empty()) {
             put(l, f.regular, "On your network", x, hero_y - 40, 20, kInk3);
             put(l, f.regular, "http://" + live_.address, x, hero_y, 28, kInk2);
@@ -2364,15 +2516,26 @@ void Dashboard::draw_chat(gfx::DrawList & l, const Rect & v) const {
         split_name(live_.model_label, &name, &build);
         std::vector<std::string> say;
         std::string title;
-        if (live_.model_label.empty() || live_.state == ServerState::no_model) {
+        if (guide_.welcomes() && serving) {
+            draw_guide_welcome(l, v);
+            return;
+        }
+        if (live_.models.empty() && (live_.model_label.empty() || live_.state == ServerState::no_model)) {
+            title = "There is no model on this PS5 yet";
+            say = { "Cross shows the suggested ones. One download, and you can talk to it.",
+                    "The first-start guide is in Settings, under Startup." };
+        } else if (live_.model_label.empty() || live_.state == ServerState::no_model) {
             title = "No model is loaded";
             say = { "Cross chooses one. You can talk or type now; the message waits in the box." };
         } else {
             title = serving ? "Talk to " + name : name + " is loading";
             say.push_back(chat_.mic == MicState::off
                               ? "Press Triangle to type a message, then R2 to send it."
-                              : "Hold L2 and speak. Let go, check the words in the box, and press R2 to send. Or press "
-                                "Triangle to type.");
+                              : settings_.send_on_release
+                                  ? "Hold L2 and speak, then let go. Your words show in the box and are sent after 3 seconds; "
+                                    "Circle stops that. Or press Triangle to type."
+                                  : "Hold L2 and speak. Let go, check the words in the box, and press R2 to send. Or press "
+                                    "Triangle to type.");
             say.push_back("It remembers what was said until you start a new chat.");
             if (!serving) {
                 say.push_back("You can talk or type now; send when it is ready.");
@@ -2494,6 +2657,8 @@ void Dashboard::draw_box(gfx::DrawList & l) const {
     const float tx = b.x + 84, tw = box_text_w(b.w), base = b.y + 47;  // the text
     if (take) {
         l.bordered_rect(b, 22, kRaised, 2, kBlue);
+    } else if (send_in_ >= 0) {
+        l.bordered_rect(b, 22, kRaised, 2, kBlue);
     } else {
         l.rounded_rect(b, 22, kRaised);
     }
@@ -2558,6 +2723,13 @@ void Dashboard::draw_box(gfx::DrawList & l) const {
     if (send_waits_) {
         const float ww = put(l, f.regular, "Waits for the reply", rx, base, 20, kInk2, gfx::Align::right);
         l.circle(rx - ww - 16, base - 7, 6, kBlue.with_alpha(0.55f + 0.45f * std::sin(clock_ * 4.0f)));
+    } else if (send_in_ >= 0) {
+        // PS5LM Voice: it sends itself: the seconds left, in a ring that empties.
+        const float r = 25, cx = rx - r + 6;
+        l.ring(cx, gy, r, 4, kHair);
+        l.arc(cx, gy, r, 4, 0, kTau * tween::clamp01(send_in_ / kSendWait), kBlue);
+        put(l, f.semibold, format("%.0f", std::max(1.0f, std::ceil(send_in_))), cx, base - 1, 24, kInk, gfx::Align::center);
+        put(l, f.regular, "Sends in", cx - r - 16, base, 22, kInk, gfx::Align::right);
     } else {
         const float sw = put(l, f.regular, "Send", rx, base, 22, kInk, gfx::Align::right);
         ui::GlyphStyle glyphs = ui::GlyphStyle::dark();
@@ -3251,6 +3423,10 @@ void Dashboard::draw_dialogs(gfx::DrawList & l) const {
         draw_storage_dialog(l);
         return;
     }
+    if (offering()) {
+        draw_offer(l);
+        return;
+    }
     if (page_ == kSettingsPage && report_dialog_) {
         draw_report_dialog(l);
         return;
@@ -3403,6 +3579,484 @@ void Dashboard::draw_busy(gfx::DrawList & l) const {
     const float t = 0.5f + 0.5f * std::sin(clock_ * 2.4f);
     l.rounded_rect({ 960 - track * 0.5f, 700, track, 3 }, 1.5f, kHair);
     l.rounded_rect({ 960 - track * 0.5f + (track - seg) * t, 700, seg, 3 }, 1.5f, kInk);
+}
+
+// ---- PS5LM Voice: the first-start guide (its rules: guide.cpp) --------------------------------
+//
+// Four steps, each a whole screen: pick a model, try the microphone while it
+// downloads, one question about the screen, and the wait for the download.
+// Then the model loads by itself and Home opens with a welcome in the chat.
+
+namespace {
+
+// The two rows of choices, for the drawing and the mouse alike.
+constexpr float kGuideTop = 324.0f, kGuideGap = 32.0f, kPickH = 408.0f, kAskH = 300.0f;
+Rect guide_card(int i, int count, float h) {
+    const float w = (kRight - kLeft - kGuideGap * (float) (count - 1)) / (float) count;
+    return { kLeft + (w + kGuideGap) * (float) i, kGuideTop, w, h };
+}
+
+void guide_title(gfx::DrawList & l, const ui::Fonts & f, const std::string & title, const std::string & sub) {
+    put(l, f.regular, f.regular.font->fit(title, 56, kRight - kLeft), kLeft, 212, 56, kInk);
+    put(l, f.regular, f.regular.font->fit(sub, 24, kRight - kLeft), kLeft, 262, 24, kInk2);
+}
+
+std::string free_text(double gib) { return format(gib < 100 ? "%.1f GB" : "%.0f GB", gib); }
+
+}  // namespace
+
+Guide::World Dashboard::guide_world() const {
+    return { live_.models, market_.downloads, live_.drives, settings_, live_.state, live_.model_file, market_.online,
+             !chat_.turns.empty() };
+}
+
+void Dashboard::begin_guide(bool first) {
+    guide_.ready(guide_world(), first);
+    if (guide_.covers()) {
+        page_ = page_from_ = kHomePage;  // where it ends
+        page_age_ = 0;
+    }
+}
+
+bool Dashboard::offering() const { return !guide_.covers() && guide_.offers(guide_world()); }
+
+// What the guide asked for, and its sound. No feedback: nobody sees the screen.
+void Dashboard::do_guide(const Guide::Act & act, ui::Feedback * feedback) {
+    const auto play = [&](Cue cue) {
+        if (feedback) {
+            feedback->play(cue);
+        }
+    };
+    using A = Guide::Act;
+    switch (act.kind) {
+        case A::none: return;
+        case A::moved: play(Cue::focus); return;
+        case A::refused: play(Cue::error); return;
+        case A::online: request_ = { Request::check_online, {} }; return;
+        case A::load:
+            request_ = { Request::load, act.path };
+            play(Cue::launch);
+            return;
+        case A::save:
+            settings_ = act.settings;
+            request_ = { Request::settings, "" };
+            break;
+        case A::download: request_ = { Request::suggested_download, act.path, act.index, 1 }; break;
+        case A::resume: request_ = { Request::download_resume, "", act.index }; break;
+        case A::turned:
+        case A::left: break;
+    }
+    if (act.kind != A::save || guide_.covers()) {  // the welcome saves its settings quietly
+        page_age_ = 0;
+        guide_take_ = false;
+        guide_heard_.clear();
+        play(act.kind == A::left ? Cue::back : Cue::select);
+    }
+}
+
+// Every frame: what the guide does by itself. Not while a question, a
+// countdown or slow work has the screen, and one request at a time.
+void Dashboard::tick_guide(float dt, ui::Feedback * feedback) {
+    if (busy() || storage_dialog_ || screen_ask_ != ScreenAsk::none || countdown_ >= 0 || request_.kind != Request::none) {
+        return;
+    }
+    do_guide(guide_.update(guide_world(), dt), feedback);
+}
+
+void Dashboard::update_guide(const hui::InputFrame & input, ui::Feedback & feedback) {
+    if (talking_) {
+        return;  // L2 held: only letting go, or Circle, counts (update_chat)
+    }
+    using B = Guide::Button;
+    if (guide_.step() == GuideStep::mic && input.is_pressed(Action::jump_prev)) {
+        const bool before = talking_;
+        press_talk(input, feedback);
+        if (talking_ && !before) {
+            guide_take_ = true;
+            guide_heard_.clear();
+        }
+        return;
+    }
+    const std::pair<bool, B> keys[] = {
+        { input.is_pressed(Action::confirm), B::cross },    { input.is_pressed(Action::back), B::circle },
+        { input.is_pressed(Action::west), B::square },      { input.is_pressed(Action::north), B::triangle },
+        { input.nav == Direction::left, B::left },          { input.nav == Direction::right, B::right },
+    };
+    for (const auto & [down, button] : keys) {
+        if (!down) {
+            continue;
+        }
+        const Guide::Act act = guide_.press(button, guide_world());
+        if (act.kind != Guide::Act::refused || !input.nav_repeat) {
+            do_guide(act, &feedback);
+        }
+        return;
+    }
+}
+
+// "Load it now?": the guide was skipped, and the model it was getting is here.
+void Dashboard::update_offer(const hui::InputFrame & input, ui::Feedback & feedback) {
+    if (input.is_pressed(Action::confirm)) {
+        page_ = page_from_ = kHomePage;  // where the welcome is
+        do_guide(guide_.answer_offer(true, guide_world()), &feedback);
+    } else if (input.is_pressed(Action::back)) {
+        guide_.answer_offer(false, guide_world());
+        feedback.play(Cue::modal_close);
+    }
+}
+
+void Dashboard::draw_guide(gfx::DrawList & l) const {
+    const ui::Fonts & f = fonts_;
+    float w = put(l, f.semibold, "PS5", kLeft, 72, 28, kInk);
+    w += put(l, f.semibold, "LM", kLeft + w, 72, 28, kBlue);
+    put(l, f.semibold, " Voice", kLeft + w, 72, 28, kInk);
+    // Where in the guide: four dashes, the ones done and this one lit.
+    const int at = std::clamp((int) guide_.step() - (int) GuideStep::pick, 0, 3);
+    float x = kRight - 4 * 56 - 3 * 10;
+    put(l, f.regular, format("Step %.0f of 4", at + 1.0), x - 24, 72, 22, kInk2, gfx::Align::right);
+    for (int i = 0; i < 4; ++i) {
+        l.rounded_rect({ x, 62, 56, 4 }, 2, i <= at ? kBlue : kHair);
+        x += 66;
+    }
+    l.line(kLeft, kDockY, kRight, kDockY, 1.5f, kHair);
+
+    // Each step settles from a little below, like a page.
+    const float in = tween::cubic_out(tween::clamp01(page_age_ / 0.32f));
+    l.push_transform(1.0f, 960, 540, 0, 18.0f * (1.0f - in));
+    l.push_opacity(in);
+    switch (guide_.step()) {
+        case GuideStep::pick: draw_guide_pick(l); break;
+        case GuideStep::mic: draw_guide_mic(l); break;
+        case GuideStep::screen: draw_guide_screen(l); break;
+        default: draw_guide_wait(l); break;
+    }
+    l.pop_opacity();
+    l.pop_transform();
+
+    // Under the line, on the left: the download, while the middle steps are open.
+    if (guide_.step() == GuideStep::mic || guide_.step() == GuideStep::screen) {
+        const Guide::World world = guide_world();
+        const Download * d = guide_.download(guide_.picked(), world);
+        const bool here = guide_.row(guide_.picked(), world) || (d && d->state == DownloadState::done);
+        const bool fault = !here && d && d->state == DownloadState::failed;
+        const float share = here ? 1.0f : d && d->bytes ? (float) ((double) d->done / (double) d->bytes) : 0.0f;
+        const std::string name = guide_.model_name();
+        const float nw = put(l, f.regular, here ? name + " is on this PS5" : (fault ? "Stopped: " : "Downloading ") + name, kLeft, 1008,
+                             22, kInk);
+        if (!here) {
+            put(l, f.regular, format("%.0f%%", 100.0 * share), kLeft + nw + 14, 1008, 22, kInk2);
+            put(l, f.regular, f.regular.font->fit(d ? download_line(*d) : std::string("Starting"), 20, 640), kLeft, 1052, 20,
+                fault ? kRed : kInk2);
+        }
+        meter(l, kLeft, 1022, 560, share, fault ? kRed : kBlue);
+    }
+    draw_hints(l);
+}
+
+// Step 1: three models in plain words, and where the download goes.
+void Dashboard::draw_guide_pick(gfx::DrawList & l) const {
+    const ui::Fonts & f = fonts_;
+    const Guide::World world = guide_world();
+    const bool offline = world.online == 0;
+    guide_title(l, f, "Pick a model to talk to",
+                "The model is what answers you. It downloads once, then runs on this PS5, not in the cloud.");
+    const Drive * drive = guide_.drive(world);
+    for (int i = 0; i < kGuidePickCount; ++i) {
+        const int at = guide_suggestion(i);
+        if (at < 0) {
+            continue;
+        }
+        const Suggestion & s = kSuggestions[at];
+        const ModelRow * here = guide_.row(i, world);
+        const Download * d = guide_.download(i, world);
+        const bool coming = !here && d && d->state != DownloadState::done;
+        const bool can = guide_.can(i, world);
+        const bool on = i == guide_.cursor() && can;
+        const Rect r = guide_card(i, kGuidePickCount, kPickH);
+        if (on) {
+            l.bordered_rect(r, 24, kRaised, 3, kBlue);
+        } else {
+            l.rounded_rect(r, 24, kSurface);
+        }
+        const float x = r.x + 40, tw = r.w - 80, y = r.y;
+        put(l, f.semibold, kGuidePicks[i].tag, x, y + 66, 24, can ? kInk2 : kInk3);
+        put(l, f.regular, s.name, x, y + 120, 44, can ? kInk : kInk3);
+        float ty = y + 166;
+        for (const auto & line : wrap(f.regular, kGuidePicks[i].about, 22, tw)) {
+            put(l, f.regular, line, x, ty, 22, can ? kInk2 : kInk3);
+            ty += 31;
+        }
+        l.line(x, y + 288, x + tw, y + 288, 1.5f, on ? kInk3.with_alpha(0.5f) : kHair);
+        if (!can && !offline) {
+            put(l, f.regular, "No room on this drive", x, y + 328, 22, kInk2);
+            put(l, f.regular, "It needs " + free_text(guide_.room_needed(i, world)) + " free; there is " + free_text(drive ? drive->free : 0),
+                x, y + 366, 22, kInk2);
+            continue;
+        }
+        const double gib = (double) (s.model.bytes + (s.mmproj.file ? s.mmproj.bytes : 0)) / 1073741824.0;
+        put(l, f.regular, "Download", x, y + 328, 22, can ? kInk2 : kInk3);
+        put(l, f.regular, here ? (here->current ? std::string("Running now") : std::string("On this PS5"))
+                               : coming ? "Started, " + gb(gib) : gb(gib), x + tw, y + 328, 22, can ? kInk : kInk3, gfx::Align::right);
+        put(l, f.regular, "Speed", x, y + 366, 22, can ? kInk2 : kInk3);
+        put(l, f.regular, format("about %.0f tokens a second", s.tps < 100 ? (double) s.tps : std::round(s.tps / 10.0) * 10.0), x + tw,
+            y + 366, 22, can ? kInk : kInk3, gfx::Align::right);
+    }
+    float ty = kGuideTop + kPickH + 58;
+    if (offline) {
+        put(l, f.regular, "This PS5 can't reach huggingface.co, where the models come from", kLeft, ty, 28, kInk);
+        put(l, f.regular, "Check its internet connection, and that your DNS or ad blocker lets huggingface.co through.", kLeft, ty + 42,
+            22, kInk2);
+        put(l, f.regular, "Or copy a .gguf file to PS5LM/models on a USB drive and start PS5LM Voice again.", kLeft, ty + 74, 22, kInk2);
+        return;
+    }
+    if (!guide_.refusal().empty()) {
+        put(l, f.regular, f.regular.font->fit(gb_text(guide_.refusal()), 24, kRight - kLeft), kLeft, ty, 24, kRed);
+        ty += 40;
+    }
+    if (drive) {
+        put(l, f.regular, "It goes to: " + drive->name + (drive->total > 0 ? ", " + free_text(drive->free) + " free" : ""), kLeft, ty, 24,
+            kInk);
+        ty += 40;
+    }
+    put(l, f.regular, "You can switch later. The Models page has more models, and a search of Hugging Face.", kLeft, ty, 22, kInk2);
+}
+
+// Step 2: hold L2, talk, see the words. Nothing is sent.
+void Dashboard::draw_guide_mic(gfx::DrawList & l) const {
+    const ui::Fonts & f = fonts_;
+    const Guide::World world = guide_world();
+    const bool here = guide_.row(guide_.picked(), world) != nullptr;
+    guide_title(l, f, here ? "Try the microphone" : "Try the microphone while it downloads",
+                "You talk to PS5LM Voice through the controller. No headset needed.");
+    // Left: how.
+    ui::GlyphStyle glyphs = ui::GlyphStyle::dark();
+    const char * steps[][2] = {
+        { "Hold L2", "Keep it down the whole time you speak." },
+        { "Say something", "The microphone is in the controller." },
+        { "Let go", "Your words show up on the right." },
+    };
+    float y = 388;
+    for (int i = 0; i < 3; ++i) {
+        l.circle(kLeft + 26, y + 8, 26, kRaised);
+        put(l, f.semibold, format("%.0f", i + 1.0), kLeft + 26, y + 16, 24, kInk, gfx::Align::center);
+        const float tw = put(l, f.regular, steps[i][0], kLeft + 84, y, 32, kInk);
+        if (i == 0) {
+            ui::draw_button(l, f, glyphs, ui::Button::l2, kLeft + 84 + tw + 18, y - 11, 40);
+        }
+        put(l, f.regular, steps[i][1], kLeft + 84, y + 36, 22, kInk2);
+        y += 132;
+    }
+    // Right: what the microphone hears.
+    const Rect p{ 760, kGuideTop, kRight - 760, 560 };
+    const MicState mic = chat_.mic;
+    const bool take = talking_ || mic == MicState::loading || mic == MicState::recording;
+    if (take) {
+        l.bordered_rect(p, 24, kSurface, 3, kBlue);
+    } else {
+        l.rounded_rect(p, 24, kSurface);
+    }
+    const float cx = p.cx(), iy = p.y + 170;
+    const auto center = [&](const std::string & s, float ty, float size, Color c, size_t most = 8) {
+        std::vector<std::string> lines = wrap(f.regular, s, size, p.w - 200);
+        if (lines.size() > most) {
+            lines.resize(most);
+            lines.back() = f.regular.font->fit(lines.back() + " \xE2\x80\xA6", size, p.w - 200);
+        }
+        for (const auto & line : lines) {
+            put(l, f.regular, line, cx, ty, size, c, gfx::Align::center);
+            ty += size * 1.42f;
+        }
+        return ty;
+    };
+    const auto icon_at = [&](Color disc, Color ink, float r = 62, bool slash = false) {
+        l.circle(cx, iy, r, disc);
+        mic_icon(l, cx, iy, 60, ink, slash);
+    };
+    if (take) {
+        if (mic != MicState::recording) {
+            icon_at(kBlue.with_alpha(0.45f + 0.35f * std::sin(clock_ * 6.0f)), kInk);
+            center("Starting the microphone", p.y + 312, 36, kInk2);
+            return;
+        }
+        const float lv = levels_.empty() ? 0 : tween::clamp01(levels_.back());
+        icon_at(kBlue, kInk, 62 + 18 * std::sqrt(lv));
+        center("Listening  " + format("0:%02.0f", std::floor(chat_.seconds)), p.y + 312, 36, kInk);
+        const float mw = 640, mx = cx - mw / 2, step = mw / (float) kMeterBars, gy = p.y + 410;
+        l.line(mx, gy, mx + mw, gy, 1.0f, kHair);
+        for (size_t i = 0; i < levels_.size(); ++i) {
+            const float h = 6 + 84 * std::sqrt(tween::clamp01(levels_[levels_.size() - 1 - i]));
+            l.rounded_rect({ mx + mw - step * (float) (i + 1) + step * 0.2f, gy - h / 2, step * 0.6f, h }, step * 0.3f,
+                           i == 0 ? kInk : kInk2);
+        }
+        return;
+    }
+    if (mic == MicState::transcribing) {
+        icon_at(kBlue.with_alpha(0.25f), kInk);
+        l.arc(cx, iy, 70, 5, clock_ * 5.0f, 1.8f, kBlue);
+        center("Writing it down", p.y + 312, 36, kInk);
+        return;
+    }
+    if (mic == MicState::off) {
+        icon_at(kRaised, kInk3, 62, true);
+        center("Talking is off", p.y + 312, 36, kInk);
+        center(chat_.note.empty() ? std::string("There is no speech model on this PS5. You can still type.") : chat_.note, p.y + 366, 24,
+               kInk2);
+        return;
+    }
+    if (!guide_heard_.empty()) {
+        put(l, f.regular, "PS5LM Voice heard", cx, p.y + 120, 24, kInk2, gfx::Align::center);
+        const float ty = center("\xE2\x80\x9C" + guide_heard_ + "\xE2\x80\x9D", p.y + 200, guide_heard_.size() > 90 ? 30 : 44, kInk, 4);
+        l.line(cx - 40, ty + 8, cx + 40, ty + 8, 1.5f, kHair);
+        center("Is that what you said? Then go on. If not, hold L2 and say it again, a little closer to the controller.", ty + 66, 24, kInk2);
+        return;
+    }
+    if (guide_take_ && (mic == MicState::muted || mic == MicState::silent || mic == MicState::failed)) {
+        const bool muted = mic == MicState::muted, failed = mic == MicState::failed;
+        icon_at(kRaised, muted || failed ? kRed : kInk2, 62, muted);
+        center(muted ? "The controller's microphone is muted" : failed ? "That did not work" : "Nothing was heard", p.y + 312, 36, kInk);
+        center(muted ? std::string("Press the small mute button under the PS button. Its orange light goes out. Then hold L2 and talk again.")
+               : failed && !chat_.note.empty()
+                   ? chat_.note
+                   : std::string("Hold L2 the whole time you speak, with the controller a little closer to you. Then try again."),
+               p.y + 366, 24, kInk2);
+        return;
+    }
+    icon_at(kRaised, kInk2);
+    center("Hold L2 and say something", p.y + 312, 36, kInk);
+    center("For example: \xE2\x80\x9CWhat should I cook tonight?\xE2\x80\x9D", p.y + 366, 24, kInk2);
+}
+
+// Step 3: the one question.
+void Dashboard::draw_guide_screen(gfx::DrawList & l) const {
+    const ui::Fonts & f = fonts_;
+    guide_title(l, f, "Should the screen sleep when nobody uses it?",
+                "The picture on the TV takes memory that the model could use.");
+    const std::string texts[][2] = {
+        { "Keep it on", "The screen stays on until you close PS5LM Voice." },
+        { format("Sleep after %.0f minutes", (double) guide_.sleep_minutes(settings_)),
+          "Any button wakes it. While it sleeps, the model has " + screen_mb() +
+              " more, and it still answers the other devices on your network." },
+    };
+    for (int i = 0; i < 2; ++i) {
+        const Rect r = guide_card(i, 2, kAskH);
+        if (i == guide_.cursor()) {
+            l.bordered_rect(r, 24, kRaised, 3, kBlue);
+        } else {
+            l.rounded_rect(r, 24, kSurface);
+        }
+        put(l, f.regular, texts[i][0], r.x + 44, r.y + 92, 44, kInk);
+        float ty = r.y + 148;
+        for (const auto & line : wrap(f.regular, texts[i][1], 24, r.w - 88)) {
+            put(l, f.regular, line, r.x + 44, ty, 24, kInk2);
+            ty += 34;
+        }
+    }
+    put(l, f.regular, "You can change this in Settings, under Screen and memory.", kLeft, kGuideTop + kAskH + 58, 22, kInk2);
+}
+
+// Step 4: the wait. The model loads by itself when the download is done.
+void Dashboard::draw_guide_wait(gfx::DrawList & l) const {
+    const ui::Fonts & f = fonts_;
+    const Guide::World world = guide_world();
+    const Download * d = guide_.download(guide_.picked(), world);
+    const ModelRow * m = guide_.row(guide_.picked(), world);
+    const std::string name = guide_.model_name();
+    if (guide_.stuck(world)) {
+        guide_title(l, f, name + " can't load right now", "It is saved on this PS5, but there is not enough memory for it as things are.");
+        put(l, f.regular, f.regular.font->fit(gb_text(m->plan), 26, kRight - kLeft), kLeft, 372, 26, kInk);
+        put(l, f.regular, "Pick a smaller one, or skip the guide and look at the Models page.", kLeft, 416, 24, kInk2);
+        return;
+    }
+    const bool here = m || (d && d->state == DownloadState::done);
+    const bool fault = !here && d && d->state == DownloadState::failed, paused = !here && d && d->state == DownloadState::paused;
+    guide_title(l, f, fault ? "The download stopped" : paused ? "The download is paused"
+                                                              : "That's all. " + name + (here ? " is here" : " is on its way"),
+                fault || paused ? "What arrived is kept, so it carries on from there."
+                                : here ? "It loads by itself now, and then you can start talking."
+                                       : "When the download is done it loads by itself, and you can start talking.");
+    const float share = here ? 1.0f : d && d->bytes ? (float) ((double) d->done / (double) d->bytes) : 0.0f;
+    const float nw = put(l, f.display, format("%.0f", std::floor(100.0 * share)), kLeft - 6, 520, 200, kInk);
+    put(l, f.display, "%", kLeft + nw + 8, 520, 88, kInk2);
+    l.rounded_rect({ kLeft, 572, kRight - kLeft, 8 }, 4, kHair);
+    if (share > 0.002f) {
+        l.rounded_rect({ kLeft, 572, std::max(8.0f, (kRight - kLeft) * share), 8 }, 4, fault ? kRed : kBlue);
+    }
+    put(l, f.regular, f.regular.font->fit(here ? std::string("Reading the model") : d ? download_line(*d) : std::string("Starting"), 26,
+                                          kRight - kLeft), kLeft, 626, 26, fault ? kRed : kInk);
+    if (fault || paused) {
+        return;
+    }
+    float y = 716;
+    const char * notes[] = { "The PS5 stays awake while it downloads. You can leave the room.",
+                             "If you close PS5LM Voice, the download carries on when you open it again.",
+                             "From then on the model also loads when PS5LM Voice starts. Settings, Startup changes that." };
+    for (const char * s : notes) {
+        if (here && s != notes[2]) {
+            continue;
+        }
+        l.circle(kLeft + 6, y - 8, 4, kInk3);
+        put(l, f.regular, s, kLeft + 28, y, 24, kInk2);
+        y += 44;
+    }
+}
+
+// Home after the guide: the chat's empty state says what to do, until the first message.
+void Dashboard::draw_guide_welcome(gfx::DrawList & l, const Rect & v) const {
+    const ui::Fonts & f = fonts_;
+    std::string name, build;
+    split_name(live_.model_label, &name, &build);
+    float y = v.y + 64;
+    put(l, f.regular, f.regular.font->fit(name + " is ready. Ask it something", 36, v.w), v.x, y, 36, kInk);
+    y += 60;
+    ui::GlyphStyle glyphs = ui::GlyphStyle::dark();
+    std::vector<std::pair<ui::Button, std::string>> rows;
+    if (chat_.mic != MicState::off) {
+        rows.push_back({ ui::Button::l2, "Hold it and speak, then let go. Your words show in the box below." });
+        if (settings_.send_on_release) {
+            rows.push_back({ ui::Button::circle, format("They are sent after %.0f seconds. Circle stops it.", (double) kSendWait) });
+        } else {
+            rows.push_back({ ui::Button::r2, "Check them, then R2 sends them." });
+        }
+    }
+    rows.push_back({ ui::Button::triangle, chat_.mic != MicState::off ? "Type instead." : "Type a message, then R2 sends it." });
+    for (const auto & [button, text] : rows) {
+        const float bw = ui::button_width(button, 34);
+        ui::draw_button(l, f, glyphs, button, v.x + 22 - bw / 2, y - 8, 34);
+        put(l, f.regular, text, v.x + 66, y, kChatSize, kInk2);
+        y += 52;
+    }
+    y += 26;
+    put(l, f.regular, "Some things to ask", v.x, y, 22, kInk3);
+    y += 44;
+    for (const char * s : { "\xE2\x80\x9CPlan three easy dinners for this week.\xE2\x80\x9D",
+                            "\xE2\x80\x9CWhy is the sky blue? Explain it to a six-year-old.\xE2\x80\x9D",
+                            "\xE2\x80\x9CWhat can you help me with?\xE2\x80\x9D" }) {
+        put(l, f.regular, s, v.x, y, kChatSize, kInk);
+        y += 42;
+    }
+}
+
+namespace {
+constexpr Rect kOfferSheet{ 960 - 480, 540 - 190, 960, 380 };
+const ui::Hint kOfferHints[] = { { ui::Button::circle, "Not now" }, { ui::Button::cross, "Load it" } };
+}  // namespace
+
+void Dashboard::draw_offer(gfx::DrawList & l) const {
+    const ui::Fonts & f = fonts_;
+    const Rect & r = kOfferSheet;
+    sheet(l, r);
+    put(l, f.semibold, f.semibold.font->fit(guide_.model_name() + " is here. Load it now?", 34, r.w - 112), r.x + 56, r.y + 86, 34, kInk);
+    float y = r.y + 142;
+    for (const auto & line : wrap(f.regular, "The app restarts to give the model the whole memory. From then on it also loads when "
+                                             "PS5LM Voice starts; Settings, Startup changes that.", 24, r.w - 112)) {
+        put(l, f.regular, line, r.x + 56, y, 24, kInk2);
+        y += 36;
+    }
+    ui::HintLayout layout;
+    layout.size = 32;
+    layout.text_size = 22;
+    layout.cy = r.y + r.h - 56;
+    draw_action_hints(l, kOfferHints, 2, r.x + r.w - 56, layout);
 }
 
 // ---- PS5LM Lean: the screen's memory, and turning the screen off --------------------------
@@ -3752,6 +4406,55 @@ void Dashboard::handle_pointer(const PointerInput & pointer, hui::InputFrame * i
             const int      hit = hit_action_hints(px, py, h, 2, r.x + r.w - 56.0f, layout);
             if (hit == 0) press(Action::back);
             else if (hit == 1) press(Action::confirm);
+        }
+        return;
+    }
+
+    // PS5LM Voice: "Load it now?", and the first-start guide's cards and hints.
+    if (offering() && !prompt_.is_open()) {
+        if (pointer.left_pressed) {
+            ui::HintLayout layout;
+            layout.size      = 32.0f;
+            layout.text_size = 22.0f;
+            layout.cy        = kOfferSheet.y + kOfferSheet.h - 56.0f;
+            const int hit = hit_action_hints(px, py, kOfferHints, 2, kOfferSheet.x + kOfferSheet.w - 56.0f, layout);
+            if (hit == 0) press(Action::back);
+            else if (hit == 1) press(Action::confirm);
+        }
+        return;
+    }
+    if (guide_.covers()) {
+        if (!pointer.left_pressed) {
+            return;
+        }
+        std::vector<ui::Hint> raw;
+        const auto items = current_hints();
+        for (const ActionHint & it : items) {
+            raw.push_back(it.hint);
+        }
+        ui::HintLayout layout;
+        layout.size      = 32.0f;
+        layout.text_size = 20.0f;
+        layout.cy        = 1018.0f;
+        layout.item_gap  = 36.0f;
+        const int hit = raw.empty() ? -1 : hit_action_hints(px, py, raw.data(), (int) raw.size(), kRight, layout);
+        if (hit >= 0 && items[(size_t) hit].action != Action::count) {
+            press(items[(size_t) hit].action);
+            return;
+        }
+        // A card: the first click moves to it, a second one takes it.
+        const bool pick = guide_.step() == GuideStep::pick;
+        const int  count = pick ? kGuidePickCount : guide_.step() == GuideStep::screen ? 2 : 0;
+        for (int i = 0; i < count; ++i) {
+            if (!in_rect(px, py, guide_card(i, count, pick ? kPickH : kAskH))) {
+                continue;
+            }
+            if (i == guide_.cursor()) {
+                press(Action::confirm);
+            } else {
+                input->connected = true;
+                input->nav = i > guide_.cursor() ? Direction::right : Direction::left;
+            }
         }
         return;
     }

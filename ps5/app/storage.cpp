@@ -61,6 +61,8 @@ const std::string & data_root() { return g_root; }
 
 bool app_storage() { return g_root == kAppRoot; }
 
+bool first_start_test() { return g_root == kTestRoot; }
+
 std::string data_path(const std::string & name) { return g_root + "/" + name; }
 
 uint64_t folder_bytes(const std::string & path) {
