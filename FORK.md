@@ -381,4 +381,10 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   - Measured with the test builds (2026-12-22 and 23): with it off, 1,118 / 1,144 MiB free when ready and 688 / 978
     after the warm-up. With 512, UD-IQ3_XXS and its F16 projector at 8k ran 25 photos at 12.0 s without an error, 508
     MiB of it borrowed, and all of it went back when the app closed.
+  - Checked on the console as lean.27 (build `848d65f`, installed 2026-12-23 12:02). Off: as before, 1,118 / 1,144 MiB
+    free when ready, 698 / 978 after the warm-up, 21.1 tok/s. With 512 MB chosen in Settings, the Models page changed
+    UD-IQ3_XXS from "Text only" to images with a 4k context at once; loaded from there it borrowed 402 MiB and answered
+    8 photos at 12.2 s each, no swap used, 290 MiB free at the lowest (60 in one piece). A switch to another model gave
+    all of it back within a second. With 512 on, Q2_K_XL borrows too (166 MiB after the warm-up): the driver keeps 768
+    MiB of the app's own pool free first.
   - Not tried: rest mode with that memory in use, hours of use, a game beside it, a PS5 Pro.
