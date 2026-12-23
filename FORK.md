@@ -392,3 +392,24 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     answered as before, and closing the app gave the borrowed memory back. The in-app advice to close it first stays
     until a long sleep has been tried.
   - Not tried: a long sleep, hours of use, a game beside it, a PS5 Pro.
+- 2026-12-23 (**PS5LM Voice 1.0**, version `1.0.0`, built on PS5LM v0.12.0): the app has a version of its own, sends
+  what you say when you let go of L2, and guides a new user from an empty console to talking.
+  - Send on release: the transcript lands in the message box, a ring counts down three seconds, and it goes. Circle
+    keeps it in the box, R2 sends at once, any other button or page stops the wait; talking more waits for all of it.
+    Never an empty, muted or silent take, never typed text, and nothing while no model is ready. Settings > Chat >
+    Send when you let go of L2 (`send_on_release` in `settings.json`, on by default).
+  - The first-start guide: three models in plain words (`ps5/app/suggested.hpp` has them), the microphone while the
+    download runs, whether the screen may sleep, and the wait. The model loads by itself, also with the screen
+    asleep, and once it is ready it is set to load at every start. It says when a drive has no room (with the 1 GiB
+    `Market::enqueue` keeps free), when huggingface.co does not answer (`Market::check_online` asks for the first KiB
+    of a model file, so a blocked file server shows too), and when the microphone is muted or hears nothing.
+  - It comes up by itself only on a console nobody has used the app on: no `guide.txt`, no saved settings, no
+    downloads, no `app-args.txt` and no models. Settings > Startup runs it again. `guide.txt` keeps where it is, since
+    loading a model restarts the app; a load that never got ready is not tried again by itself, so a model that stops
+    the app cannot do it at every start. Skipped while the model downloads, it asks once when the model is there.
+  - Home with no models says so and goes to the suggested ones; before, it said to choose one.
+  - The guide's rules are in `ps5/app/guide.cpp`, without drawing or console calls. Host tests: `guide_test.cpp`, and
+    `dashboard_test.cpp`, which presses the dashboard's buttons (`scripts/test-dashboard.sh`, in the title check).
+  - Test switch: `PS5LM_FIRST_START_TEST=1` in `/data/PS5LM/env.txt` starts the app in
+    `/data/PS5LM/first-start-test`, as on a new console (`docs/CONSOLE.md`).
+  - Not tried on the console yet.

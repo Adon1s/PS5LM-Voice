@@ -286,6 +286,65 @@ void trouble_on_the_way() {
     assert(c.press(B::cross).kind == A::turned && c.guide.step() == GuideStep::pick);
 }
 
+void pulled_out_drive() {
+    // Chosen, then pulled out before Cross: the drive on the screen is the one it goes to.
+    Console c;
+    const Drive usb{ "USB drive", "/mnt/usb0/PS5LM/models", 300, 400 };
+    c.drives.push_back(usb);
+    c.guide.ready(c.world(), true);
+    c.press(B::triangle);
+    assert(c.guide.drive(c.world())->name == "USB drive");
+    c.drives.pop_back();
+    assert(c.guide.drive(c.world())->name == "Internal storage");
+    const A get = c.press(B::cross);
+    assert(get.kind == A::download && get.path == "/data/PS5LM/models" && get.drop == -1);
+
+    // Pulled out during the download: it fails, and another choice starts over on the drive that is there.
+    Console d;
+    d.drives.push_back(usb);
+    d.guide.ready(d.world(), true);
+    d.press(B::triangle);
+    const A first = d.press(B::cross);
+    assert(first.path == usb.models);
+    d.queue(0, first.path, DownloadState::running, 0.3);
+    d.press(B::cross);
+    d.press(B::cross);
+    assert(d.press(B::triangle).kind == A::refused);  // it runs: nothing to change
+    d.drives.pop_back();
+    d.downloads[0].state = DownloadState::failed;
+    assert(d.press(B::triangle).kind == A::turned && d.guide.step() == GuideStep::pick);
+    const A again = d.press(B::cross);
+    assert(again.kind == A::download && again.path == "/data/PS5LM/models" && again.drop == 0);
+
+    // Still plugged in: it goes on where it was.
+    Console e;
+    e.drives.push_back(usb);
+    e.guide.ready(e.world(), true);
+    e.press(B::triangle);
+    e.press(B::cross);
+    e.queue(0, usb.models, DownloadState::failed, 0.3);
+    e.press(B::cross);
+    e.press(B::cross);
+    e.press(B::triangle);
+    assert(e.press(B::cross).kind == A::resume);
+    // From Settings, with no drive chosen yet: a paused download on another drive is not thrown away.
+    e.guide.start();
+    assert(e.press(B::cross).kind == A::resume);
+}
+
+// /data was closed at the start: nothing until the app's own storage is chosen, and then the guide.
+void storage_first() {
+    Console c;
+    assert(!c.guide.covers() && c.update().kind == A::none);
+    std::string text;
+    assert(!c.guide.take_note(&text));  // nothing is remembered about a console it does not know yet
+    c.guide.start();                    // Settings works all the same
+    assert(c.guide.covers() && c.update().kind == A::online);
+    Console d;
+    d.guide.ready(d.world(), true);
+    assert(d.guide.covers());
+}
+
 void skipped() {
     // In the first step: nothing is coming, so nothing is asked later.
     Console first;
@@ -374,6 +433,8 @@ int main() {
     offline();
     restarts();
     trouble_on_the_way();
+    pulled_out_drive();
+    storage_first();
     skipped();
     running_already();
     notes();

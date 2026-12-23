@@ -20,7 +20,7 @@
 
 <p align="center">
   <img src="docs/media/voice/01-home-chat.png" width="100%" alt="Home: a chat with Qwen 3.8 27B on the TV, with the model, speed, memory and the console's readings on the left">
-  <br><sub>Home on an original PS5: Qwen 3.8 27B remembers the conversation. Hold L2 to talk, R2 to send.</sub>
+  <br><sub>Home on an original PS5: Qwen 3.8 27B remembers the conversation. Hold L2 to talk, let go to send.</sub>
 </p>
 
 <p align="center">
@@ -31,8 +31,8 @@
 </p>
 
 PS5LM Voice is [cobanov/PS5LM](https://github.com/cobanov/PS5LM) (GPL-3.0) with changes aimed at using the model on
-the console itself, not only from other devices. Hold L2 on the DualSense and speak, let go, and press R2: the
-console turns your speech into text on its own CPU, sends it to the model, and keeps the conversation on the TV.
+the console itself, not only from other devices. Hold L2 on the DualSense, speak, and let go: the console turns
+your speech into text on its own CPU, sends it to the model, and keeps the conversation on the TV.
 Everything PS5LM does still works: the OpenAI and Anthropic APIs on port 8081, the planner, downloads, decision
 models and the Console page.
 
@@ -41,7 +41,10 @@ your models and settings carry over. Run one of the two at a time.
 
 ## What it adds
 
-- **Voice chat on the TV.** Hold L2 to talk, R2 to send. Speech-to-text runs on the console with
+- **A guide on the first start.** It gets you from an empty console to talking: pick one of three models, try the
+  microphone while it downloads, and the model loads by itself.
+- **Voice chat on the TV.** Hold L2, talk, let go. Your words show on the screen and are sent three seconds later,
+  time enough to stop them with Circle. Speech-to-text runs on the console with
   [whisper.cpp](https://github.com/ggml-org/whisper.cpp): a 12-second sentence came back word for word in 1.7 s,
   while the language model kept generating at its full speed. The conversation is kept, so follow-up questions
   work ("How many people live there?" after asking about Paris).
@@ -84,8 +87,11 @@ For voice: a DualSense, for its built-in microphone. The speech model comes with
    beside it. Unzip it.
 2. Copy the `PPSA99590` folder to `/data/homebrew` over FTP. ShadowMountPlus adds **PS5LM Voice** to the home
    screen. Stock PS5LM (`PPSA99575`) can stay installed.
-3. Open PS5LM Voice, go to **Models > Suggested** and get a model, or copy a `.gguf` to `/data/PS5LM/models`. Load
-   it. Once Home says Ready, hold L2 and talk.
+3. Open PS5LM Voice. With no model on the console yet, a short guide helps you pick one, tries your microphone while
+   it downloads, and loads it. Then hold L2 and talk.
+
+Rather do it yourself? Skip the guide with Square, and get a model from **Models > Suggested** or copy a `.gguf` to
+`/data/PS5LM/models`. The guide stays in Settings > Startup.
 
 To update, copy the new `PPSA99590` folder over the old one. Settings, models and downloads stay in `/data/PS5LM`.
 
@@ -99,8 +105,9 @@ If the app cannot write to `/data/PS5LM`:
 
 | Where | Button | Does |
 |---|---|---|
-| Home, Chat | hold L2 | talk; let go and the transcript goes into the box |
-| Home, Chat | R2 | send |
+| Home, Chat | hold L2 | talk; let go and your words go into the box, and to the model 3 seconds later |
+| Home, Chat | Circle | don't send: the words stay in the box |
+| Home, Chat | R2 | send now |
 | Home, Chat | Triangle | type instead |
 | Home, Chat | Square twice | start a new chat |
 | Everywhere | Options | turn the screen off (asks first) |
@@ -109,6 +116,8 @@ If the app cannot write to `/data/PS5LM`:
 | Everywhere | L1 / R1 | Home, Models, API, Console, Settings |
 | Home | Cross | change the model |
 
+- **Send when you let go of L2** is in Settings > Chat, on by default. Off, your words wait in the box until you press
+  R2. Only what you say sends itself, never what you type.
 - **Screen and memory** is the first category in Settings: turn the screen off in place, turn it off and reload the
   model (the memory in one piece), and "Sleep the screen after" (never, 5, 15 or 30 minutes, or 1 hour).
 - **Borrow system memory** (Settings > Screen and memory, experimental, off by default) lets a model use up to 512 MB

@@ -991,6 +991,7 @@ void Dashboard::update_home(const hui::InputFrame & input, ui::Feedback & feedba
     if (send_in_ >= 0 && input.is_pressed(Action::back)) {
         // PS5LM Voice: not sent after all; the words stay, to change or to send with R2.
         send_in_ = -1;
+        send_waits_ = false;
         say("Not sent", "It stays here: R2 sends it, Triangle changes it, Circle clears it", false, 8);
         feedback.play(Cue::back);
         return;
@@ -1085,6 +1086,7 @@ void Dashboard::press_talk(const hui::InputFrame & input, ui::Feedback & feedbac
     } else {
         request_ = { Request::talk_start, {} };
         talking_ = true;
+        guide_talk_ = false;  // the guide sets it again for its own
         levels_.clear();
         note_left_ = 0;
         chat_scroll_ = 0;
@@ -1122,8 +1124,10 @@ void Dashboard::update_chat(const hui::InputFrame & input, float dt, ui::Feedbac
     }
     if (chat_.transcript_seq != taken_seq_) {
         taken_seq_ = chat_.transcript_seq;
-        if (guide_.covers()) {
-            // PS5LM Voice: the guide's microphone step only shows it.
+        if (guide_.covers() || guide_talk_) {
+            // PS5LM Voice: the guide's microphone step only shows it. Its words may
+            // come after the guide was left: they are not for the model.
+            guide_talk_ = false;
             if (guide_.step() == GuideStep::mic && !chat_.transcript.empty()) {
                 guide_heard_ = chat_.transcript;
                 guide_take_ = true;
@@ -1136,6 +1140,7 @@ void Dashboard::update_chat(const hui::InputFrame & input, float dt, ui::Feedbac
             feedback.play(Cue::notify);
             if (settings_.send_on_release && can_count_down()) {
                 send_in_ = kSendWait;
+                send_waits_ = false;  // an earlier take that waited for the reply goes with this one
                 note_left_ = 0;
             }
         }
@@ -1159,6 +1164,10 @@ void Dashboard::update_chat(const hui::InputFrame & input, float dt, ui::Feedbac
                 feedback.play(Cue::focus);  // a tick each second
             }
         }
+    }
+    if (guide_talk_ && !talking_ && chat_.mic != mic_seen_ &&
+        (chat_.mic == MicState::muted || chat_.mic == MicState::silent || chat_.mic == MicState::failed)) {
+        guide_talk_ = false;  // that take had no words
     }
     if (chat_.mic != mic_seen_ && guide_.covers()) {
         // PS5LM Voice: the guide says it on its own screen.
@@ -1191,7 +1200,10 @@ void Dashboard::update_chat(const hui::InputFrame & input, float dt, ui::Feedbac
     }
     note_left_ = std::max(0.0f, note_left_ - dt);
     new_chat_armed_ = std::max(0.0f, new_chat_armed_ - dt);
-    if (send_waits_ && !chat_.answering && request_.kind == Request::none) {
+    // Not while more is being said: that goes along.
+    const bool saying = talking_ || chat_.mic == MicState::loading || chat_.mic == MicState::recording ||
+                        chat_.mic == MicState::transcribing;
+    if (send_waits_ && !chat_.answering && !saying && send_in_ < 0 && request_.kind == Request::none) {
         send_waits_ = false;
         send_box(feedback);
     }
@@ -1771,6 +1783,7 @@ std::vector<Dashboard::ActionHint> Dashboard::current_hints() const {
                 if (guide_.stuck(w)) {
                     h.push_back({ { ui::Button::cross, "Pick another" }, Action::confirm });
                 } else if (d && d->state == DownloadState::failed) {
+                    h.push_back({ { ui::Button::triangle, "Pick another" }, Action::north });
                     h.push_back({ { ui::Button::cross, "Try again" }, Action::confirm });
                 } else if (d && d->state == DownloadState::paused) {
                     h.push_back({ { ui::Button::cross, "Carry on" }, Action::confirm });
@@ -3618,7 +3631,11 @@ void Dashboard::begin_guide(bool first) {
     }
 }
 
-bool Dashboard::offering() const { return !guide_.covers() && guide_.offers(guide_world()); }
+// Only when no other question, list or keyboard is open, and nobody is talking.
+bool Dashboard::offering() const {
+    return !guide_.covers() && !market_confirm_ && !market_space_ && !picker_ && !report_dialog_ && !storage_dialog_ &&
+           !prompt_.visible() && !talking_ && screen_ask_ == ScreenAsk::none && guide_.offers(guide_world());
+}
 
 // What the guide asked for, and its sound. No feedback: nobody sees the screen.
 void Dashboard::do_guide(const Guide::Act & act, ui::Feedback * feedback) {
@@ -3641,7 +3658,10 @@ void Dashboard::do_guide(const Guide::Act & act, ui::Feedback * feedback) {
             settings_ = act.settings;
             request_ = { Request::settings, "" };
             break;
-        case A::download: request_ = { Request::suggested_download, act.path, act.index, 1 }; break;
+        case A::download:
+            request_ = { Request::suggested_download, act.path, act.index, 1 };
+            request_.drop = act.drop;
+            break;
         case A::resume: request_ = { Request::download_resume, "", act.index }; break;
         case A::turned:
         case A::left: break;
@@ -3672,7 +3692,7 @@ void Dashboard::update_guide(const hui::InputFrame & input, ui::Feedback & feedb
         const bool before = talking_;
         press_talk(input, feedback);
         if (talking_ && !before) {
-            guide_take_ = true;
+            guide_take_ = guide_talk_ = true;
             guide_heard_.clear();
         }
         return;

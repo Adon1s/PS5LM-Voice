@@ -1046,7 +1046,8 @@ int main(int, char **) {
     // PS5LM_WORKER_SCREEN=off in env.txt opens no screen at all, and the app
     // started with PS5LM_SCREEN=off neither (cobanov/PS5LM#109). Unlike
     // screen.txt, Triangle does not bring that screen back.
-    const FleetWorkerConfig fleet = read_fleet_worker_config(kFleetWorker);
+    // PS5LM Voice: never in the first-start test, which leaves the real files alone.
+    const FleetWorkerConfig fleet = ps5lm::first_start_test() ? FleetWorkerConfig{} : read_fleet_worker_config(kFleetWorker);
     const bool worker = fleet.state == FleetWorkerConfig::enabled;
     const char * screen_switch = getenv(worker ? "PS5LM_WORKER_SCREEN" : "PS5LM_SCREEN");
     const bool headless = (worker || fleet.state == FleetWorkerConfig::disabled) && screen_switch &&
@@ -1344,14 +1345,16 @@ int main(int, char **) {
         models.settings.download_dir = g_files.models;
     }
     // PS5LM Voice: the first-start guide (guide.hpp). It comes up by itself only on a console nobody has used the app
-    // on: no guide.txt, no settings saved, nothing downloaded or loaded by hand, and (once they are read) no models.
+    // on: no guide.txt, no settings saved, nothing downloaded, no model ever loaded (llama.log), no arguments by hand,
+    // and (once they are read) no models.
     const std::string guide_file = data_path("guide.txt");
     const auto has_bytes = [](const std::string & path) {
         struct stat st = {};
         return stat(path.c_str(), &st) == 0 && st.st_size > 0;
     };
     const bool maybe_first = screen_up && !has_bytes(guide_file) && !has_bytes(g_files.settings) &&
-                             !has_bytes(data_path("downloads.json")) && !has_bytes(g_files.args);
+                             !has_bytes(data_path("downloads.json")) && !has_bytes(g_files.args) &&
+                             access(g_files.llama_log.c_str(), F_OK) != 0;
     dash.restore_guide(ps5lm::parse_guide(read_text(guide_file, 4096)));
     // The model about to load, by name, for Home while the GPU opens.
     {
@@ -1517,14 +1520,21 @@ int main(int, char **) {
     // PS5LM Voice: what the plans count of the system's memory: at first this start's, then what the next load gets.
     int planned_system_mib = ps5lm::system_memory_limit_mib();
     dash.set_system_memory(system_memory.mib, system_memory.from == "env.txt");
-    dash.set_storage(!app_storage(), app_storage_size() / 1073741824.0, app_storage() && storage_choice().empty());
+    // PS5LM Voice: not again in the middle of the guide: its download is in the app's storage already.
+    const bool ask_storage = app_storage() && storage_choice().empty() && !dash.guiding();
+    dash.set_storage(!app_storage(), app_storage_size() / 1073741824.0, ask_storage);
     bool      scratch_warned = false;
     // Downloads left queued or running carry on, on their own page.
     unlink(data_path("download.txt").c_str());  // the queue file replaced this one (v0.7.0)
     market.load_queue();
     dash.set_live(stats.snapshot());
     dash.set_market(market.snapshot());
-    dash.begin_guide(maybe_first && models.rows.empty() && models.running.empty());
+    // With /data closed this may be the console of someone whose models are in there: only the choice to use the app's
+    // own storage makes it a first start. "Not now" or a new start leaves the guide for later.
+    bool guide_waits = ask_storage && maybe_first && models.rows.empty();
+    if (!guide_waits) {
+        dash.begin_guide(maybe_first && models.rows.empty() && models.running.empty());
+    }
     if (dash.guiding()) {
         ps5lm::log_line("first-start guide: on the screen\n");
     }
@@ -2011,6 +2021,9 @@ int main(int, char **) {
             }
             case Dashboard::Request::suggested_download: {
                 const Suggestion & s = kSuggestions[std::clamp(req.repo, 0, kSuggestionCount - 1)];
+                if (req.drop >= 0) {
+                    market.remove(req.drop);  // PS5LM Voice: the guide starts it over on another drive
+                }
                 const std::string dir = req.path.empty() ? models.settings.download_dir : req.path;
                 std::vector<MarketJob> jobs;
                 for (const SuggestedFile * f : { &s.model, &s.mmproj }) {
@@ -2064,6 +2077,10 @@ int main(int, char **) {
         if (req.kind == Dashboard::Request::storage_app) {
             set_storage_choice("app");
             ps5lm::log_line("the app's own storage, chosen\n");
+            if (guide_waits) {
+                guide_waits = false;
+                dash.begin_guide(models.rows.empty() && models.running.empty());
+            }
         } else if (req.kind == Dashboard::Request::restart) {
             if (!models.running.empty()) {
                 std::ofstream(g_files.choice) << models.running << "\n";

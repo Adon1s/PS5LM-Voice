@@ -196,6 +196,12 @@ With a projector and `--image-max-tokens`, PS5LM Voice sends its own server one 
 ready (`vision warm-up: ...` and `memory after the warm-up` in `app.log`), so the vision encoder's GPU buffers are
 allocated once at their largest instead of growing photo by photo. `off` in `/data/PS5LM/warmup.txt` skips it.
 
+To see a first start without emptying the console, put `PS5LM_FIRST_START_TEST=1` on a line of its own in
+`/data/PS5LM/env.txt` and start PS5LM Voice again. The app then keeps everything in `/data/PS5LM/first-start-test`: its
+settings, downloads, models, log and request files (`press`, `screenshot`, `quit` and the rest). The real models, settings
+and `app-args.txt` are not read or changed, and the other lines of `env.txt` do not apply. A notification says so at every
+start. Take the line out and start again to be back; the test folder can then be deleted.
+
 At each start with the screen on, PS5LM Voice (lean.13) measures what the screen took (the largest free block before
 the display opens and after its first frame), logs `the screen holds N MiB of the pool`, and keeps N in
 `/data/PS5LM/screen-cost.txt`, so a start without the screen can still say what it saves. `memory display open` and

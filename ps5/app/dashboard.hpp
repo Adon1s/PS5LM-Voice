@@ -144,6 +144,7 @@ class Dashboard {
                     check_online } kind = none;
         std::string path;   // a model, a market query, the folder a download goes to (empty: the setting), or what to ask
         int repo = -1, file = -1;  // a market file, a download's index (repo), or a suggestion's (repo; file 1: for the guide)
+        int drop = -1;             // PS5LM Voice: a stopped download this one replaces, by its index
     };
     Request take_request() {
         Request r = request_;
@@ -248,6 +249,7 @@ class Dashboard {
     Guide       guide_;  // PS5LM Voice: the first-start guide
     std::string guide_heard_;            // what the microphone step's last take said
     bool        guide_take_ = false;     // a take was made in this step: what the microphone says is about it
+    bool        guide_talk_ = false;     // the last take was the guide's: its words never go into the box
     // PS5LM Lean, the Home chat's own state.
     std::string box_;                    // the message box: a transcript or typed text, until it is sent
     bool        box_spoken_ = false;     // ... some of it came from the microphone

@@ -1,11 +1,11 @@
 name: Release (draft)
-# Pushing a tag v<version> builds the title the way CI does and attaches
+# Pushing a tag voice-v<version> builds the title the way CI does and attaches
 # ps5lm-voice-<version>.zip (the title folder, as upstream ships PPSA99575),
 # its .sha256 and the build's result.json to a DRAFT release. A person checks
 # the draft, installs it once and publishes it; nothing here publishes.
 on:
   push:
-    tags: ['v*']
+    tags: ['voice-v*']  # not v*: those are PS5LM's own, and this clone fetches them
 permissions:
   contents: read
 concurrency:
@@ -32,8 +32,8 @@ jobs:
         run: |
           version=$(sed -n 's/^#define PS5LM_VERSION "\(.*\)"$/\1/p' ps5/app/version.hpp)
           title_id=$(python3 -c 'import json; print(json.load(open("ps5/app/sce_sys/param.json"))["titleId"])')
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "tag $GITHUB_REF_NAME does not match version.hpp ($version); tag v$version instead" >&2
+          if [ "$GITHUB_REF_NAME" != "voice-v$version" ]; then
+            echo "tag $GITHUB_REF_NAME does not match version.hpp ($version); tag voice-v$version instead" >&2
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -67,10 +67,10 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          notes="docs/release-notes/v$VERSION.md"
+          notes="docs/release-notes/voice-v$VERSION.md"
           if [ ! -f "$notes" ]; then
             notes=$(mktemp)
-            printf '%s\n' "PS5LM Voice $VERSION. What changed since PS5LM v0.11.0, measured: [FORK.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/FORK.md)." \
+            printf '%s\n' "PS5LM Voice $VERSION. Built on PS5LM v0.12.0. Every change, measured: [FORK.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/FORK.md)." \
               "" "Install: unzip, copy the title folder to /data/homebrew. Check the zip against its .sha256 first." > "$notes"
           fi
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \

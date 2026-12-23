@@ -231,6 +231,53 @@ void while_it_answers() {
     assert(tv.count(R::ask) == 1);
 }
 
+// A take that waits for the reply, more words, and Circle: nothing goes out later either.
+void circle_while_it_answers() {
+    Tv tv;
+    tv.chat.answering = true;
+    tv.say("First");
+    tv.run(4);  // it waits for the reply now
+    tv.say("and second");
+    tv.run(1);
+    tv.press(Action::back);
+    tv.chat.answering = false;
+    tv.run(8);
+    assert(tv.count(R::ask) == 0);
+
+    // The reply ends while more is being said, and in the middle of the count: still three seconds, and all of it.
+    Tv more;
+    more.chat.answering = true;
+    more.say("First");
+    more.run(4);
+    more.hold(Action::jump_prev, 0.1f);
+    more.chat.mic = MicState::recording;
+    more.chat.answering = false;
+    more.hold(Action::jump_prev, 1);
+    more.frame();
+    more.chat.mic = MicState::transcribing;
+    more.run(1);
+    assert(more.count(R::ask) == 0);
+    more.chat.mic = MicState::ready;
+    more.chat.transcript = "and second";
+    ++more.chat.transcript_seq;
+    more.run(2.5f);
+    assert(more.count(R::ask) == 0);
+    more.run(1);
+    assert(more.count(R::ask) == 1 && more.asked.back().path == "First and second");
+
+    // More was said, but nothing was heard: the first still goes when the reply is over.
+    Tv silent;
+    silent.chat.answering = true;
+    silent.say("First");
+    silent.run(4);
+    silent.hold(Action::jump_prev, 1);
+    silent.frame();
+    silent.chat.mic = MicState::silent;
+    silent.chat.answering = false;
+    silent.run(1);
+    assert(silent.count(R::ask) == 1 && silent.asked.back().path == "First");
+}
+
 // The first-start guide through the real dashboard: what it asks of the app.
 void guide() {
     Tv tv;
@@ -314,6 +361,60 @@ void guide_take_stays_in_the_guide() {
     assert(tv.count(R::ask) == 0);
 }
 
+// Skipped while the words are still being written down: they are not for the model. The next take is.
+void guide_take_that_comes_late() {
+    Tv tv;
+    GuideNote note;
+    note.step = GuideStep::mic;
+    note.model = "Qwen 3.8 27B";
+    tv.dash.restore_guide(note);
+    tv.dash.begin_guide(false);
+    tv.hold(Action::jump_prev, 0.1f);
+    tv.chat.mic = MicState::recording;
+    tv.hold(Action::jump_prev, 1);
+    tv.frame();
+    tv.chat.mic = MicState::transcribing;
+    tv.run(0.2f);
+    tv.press(Action::west);
+    assert(!tv.dash.guiding());
+    tv.run(0.5f);
+    tv.chat.mic = MicState::ready;
+    tv.chat.transcript = "Testing";
+    ++tv.chat.transcript_seq;
+    tv.run(8);
+    assert(tv.count(R::ask) == 0);
+    tv.say("Hello");
+    tv.run(3.5f);
+    assert(tv.count(R::ask) == 1 && tv.asked.back().path == "Hello");
+}
+
+// "Load it now?" waits while another question is open, whose buttons those are.
+void offer_waits_its_turn() {
+    Tv tv;
+    tv.live.state = ServerState::no_model;
+    tv.live.model_file.clear();
+    const std::vector<ModelRow> models = tv.live.models;
+    tv.live.models.clear();
+    Download d;
+    d.repo = kSuggestions[0].repo;
+    d.file = kSuggestions[0].model.file;
+    d.bytes = kSuggestions[0].model.bytes;
+    d.state = DownloadState::running;
+    tv.market.downloads = { d };
+    tv.dash.restore_guide({ true, GuideStep::none, "Qwen 3.8 27B", "/data/PS5LM/models", true });
+    tv.dash.begin_guide(false);
+    tv.run(0.1f);
+    tv.dash.set_storage(false, 16, true);  // any question will do
+    tv.live.models = models;
+    tv.live.models[0].current = false;
+    tv.run(0.2f);
+    tv.press(Action::confirm);  // answers the storage question, not the offer
+    assert(tv.count(R::storage_app) == 1 && tv.count(R::load) == 0);
+    tv.run(0.1f);
+    tv.press(Action::confirm);
+    assert(tv.count(R::load) == 1);
+}
+
 // Skipped with the download under way: one question when the model is there.
 void offer() {
     for (const bool yes : { true, false }) {
@@ -357,9 +458,12 @@ int main() {
     switched_off();
     no_model_keeps_it();
     while_it_answers();
+    circle_while_it_answers();
     guide();
     guide_take_stays_in_the_guide();
+    guide_take_that_comes_late();
     offer();
+    offer_waits_its_turn();
     empty_library();
     std::puts("dashboard_test: ok");
     return 0;

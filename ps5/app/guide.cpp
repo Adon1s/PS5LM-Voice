@@ -118,6 +118,7 @@ void Guide::ready(const World & w, bool first) {
 }
 
 void Guide::start() {
+    ready_ = true;
     note_.model.clear();
     note_.dir.clear();
     note_.offer = false;
@@ -160,7 +161,13 @@ const Drive * Guide::drive(const World & w) const {
 
 std::string Guide::folder(const World & w) const {
     const Drive * d = drive(w);
-    return d ? d->models : w.settings.download_dir;
+    return d ? d->models : note_.dir.empty() ? w.settings.download_dir : note_.dir;
+}
+
+// A download that stopped, to a drive that is not the one chosen now (or that
+// is gone): starting over on this one is what was asked for.
+bool Guide::elsewhere(const Download & d, const World & w) const {
+    return !note_.dir.empty() && stopped(d) && d.dir != folder(w);
 }
 
 // As Market::enqueue counts it: the file, what is queued to the same drive before it, and 1 GiB to spare.
@@ -209,7 +216,7 @@ bool Guide::can(int pick, const World & w) const {
         return true;
     }
     const Download * d = download(pick, w);
-    return w.online != 0 && ((d && d->state != DownloadState::done) || has_room(pick, w));
+    return w.online != 0 && ((d && d->state != DownloadState::done && !elsewhere(*d, w)) || has_room(pick, w));
 }
 
 bool Guide::stuck(const World & w) const {
@@ -282,10 +289,9 @@ Guide::Act Guide::press(Button b, const World & w) {
             note_.model = kGuidePicks[cursor_].name;
             const bool       here = row(cursor_, w) != nullptr;
             const Download * d = download(cursor_, w);
-            const bool       queued = d && d->state != DownloadState::done;
-            if (note_.dir.empty() || here || queued) {
-                note_.dir = queued ? d->dir : folder(w);
-            }
+            const bool       queued = d && d->state != DownloadState::done && !elsewhere(*d, w);
+            const int        drop = d && elsewhere(*d, w) ? (int) (d - w.downloads.data()) : -1;
+            note_.dir = queued ? d->dir : folder(w);  // the drive on the screen, whatever was chosen before
             to(GuideStep::mic);
             if (here) {
                 return { Act::turned };
@@ -293,7 +299,9 @@ Guide::Act Guide::press(Button b, const World & w) {
             if (queued) {
                 return stopped(*d) ? Act{ Act::resume, (int) (d - w.downloads.data()) } : Act{ Act::turned };
             }
-            return { Act::download, guide_suggestion(cursor_), note_.dir };
+            Act get{ Act::download, guide_suggestion(cursor_), note_.dir };
+            get.drop = drop;
+            return get;
         }
         case GuideStep::mic:
             if (b == Button::cross) {
@@ -334,16 +342,18 @@ Guide::Act Guide::press(Button b, const World & w) {
                 to(GuideStep::screen);
                 return { Act::turned };
             }
-            if (b != Button::cross) {
-                return { Act::refused };
-            }
-            if (stuck(w)) {
+            const Download * d = download(picked(), w);
+            // Another choice: the model does not fit in memory, or its download
+            // failed (its drive was pulled out, say) and trying again is no use.
+            if ((b == Button::cross && stuck(w)) || (b == Button::triangle && d && d->state == DownloadState::failed)) {
                 note_.model.clear();
                 moved_ = false;
                 to(GuideStep::pick);
                 return { Act::turned };
             }
-            const Download * d = download(picked(), w);
+            if (b != Button::cross) {
+                return { Act::refused };
+            }
             if (d && stopped(*d)) {
                 return { Act::resume, (int) (d - w.downloads.data()) };
             }

@@ -79,7 +79,7 @@ class Guide {
             refused,   // it cannot
             turned,    // another step
             left,      // the guide is over, skipped
-            download,  // get kSuggestions[index] into the folder `path`
+            download,  // get kSuggestions[index] into the folder `path`, in place of the stopped download `drop`
             resume,    // the download `index` of the queue, paused or failed, goes on
             online,    // find out whether huggingface.co answers
             save,      // keep `settings`
@@ -88,6 +88,7 @@ class Guide {
         int         index = -1;
         std::string path;
         Settings    settings;
+        int         drop = -1;
 
         Act(Kind k = none, int i = -1, std::string p = {}) : kind(k), index(i), path(std::move(p)) {}
     };
@@ -97,7 +98,7 @@ class Guide {
     // Once the library and the queue are known. `first`: a console nobody has
     // used the app on, so the guide comes up unless it was done before.
     void ready(const World & w, bool first);
-    void start();  // from the first step (Settings)
+    void start();  // from the first step (Settings), ready() or not
 
     // The guide has the whole screen: every step but the welcome, which is on Home.
     bool covers() const { return note_.step != GuideStep::none && note_.step != GuideStep::welcome; }
@@ -136,6 +137,7 @@ class Guide {
   private:
     void to(GuideStep step);
     std::string folder(const World & w) const;
+    bool elsewhere(const Download & d, const World & w) const;
     void first_possible(const World & w);
     void finish(bool offer);
 

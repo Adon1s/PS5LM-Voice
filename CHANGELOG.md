@@ -5,6 +5,24 @@ Versions follow [semver](https://semver.org). The app's version is set in
 `v<version>` and ships `ps5lm-app-v<version>.zip` (see `scripts/release-app.sh`).
 v0.1.x are the upstream payload releases by cobanov.
 
+## [1.0.0] - PS5LM Voice
+
+PS5LM Voice has versions of its own from here on. 1.0.0 is built on PS5LM 0.12.0;
+everything the fork changed before it is in [FORK.md](FORK.md). The sections below are
+PS5LM's.
+
+### Added
+- **What you say sends itself when you let go of L2.** The words show in the message
+  box for three seconds first: Circle keeps them there, R2 sends at once. Settings >
+  Chat > Send when you let go of L2 turns it off.
+- **A guide on the first start**, on a console with no models: pick one of three, try
+  the microphone while it downloads, say whether the screen may sleep. The model then
+  loads by itself. Square skips it; Settings > Startup runs it again. If you use the
+  app already, you will not see it.
+
+### Changed
+- Home with no models offers to get one, and goes to the suggested ones.
+
 ## [Unreleased]
 
 ### Added
