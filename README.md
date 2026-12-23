@@ -26,7 +26,7 @@
 <p align="center">
   <img src="docs/media/voice/02-home-other-devices.png" width="49%" alt="Home, Other devices: a request from a PC on the network and its answer">
   <img src="docs/media/voice/03-models.png" width="49%" alt="Models: what fits, with images or text only">
-  <img src="docs/media/voice/04-settings.png" width="49%" alt="Settings, Screen and memory: turn the screen off, sleep timer, memory bar">
+  <img src="docs/media/voice/04-settings.png" width="49%" alt="Settings, Screen and memory: turn the screen off, sleep timer, borrow system memory, memory bar">
   <br><sub>Requests from other devices, the Models page and Settings > Screen and memory.</sub>
 </p>
 
