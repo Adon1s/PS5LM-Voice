@@ -25,6 +25,8 @@ struct Settings {
     bool        report_kernel_log = false;  // the debug report includes the kernel log
     bool        report_explained  = false;  // what a debug report holds was shown before the first
     uint32_t    screen_sleep_min  = 0;      // PS5LM Lean: the screen sleeps after this many minutes without a button, 0 never
+    uint32_t    system_mib        = 0;      // PS5LM Voice: MiB of the system's memory a model may borrow, 0 (off), 128,
+                                            // 256 or 512, from the next load; PS5LM_SYSTEM_MIB in env.txt wins (sysmem.hpp)
 
     bool operator==(const Settings &) const = default;
 };

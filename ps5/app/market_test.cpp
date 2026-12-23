@@ -236,6 +236,12 @@ int main() {
         assert(v2.repos[0].files[0].fits == 1);
         assert(v2.repos[0].files[0].plan.find("16k context") != std::string::npos);
         assert(v2.repos[0].files[0].plan.find("f16 cache") != std::string::npos);
+        // PS5LM Voice: a new budget counts, and stays when a later replan gives none.
+        mkt.replan(s2, 0.01);
+        assert(mkt.snapshot().repos[0].files[0].fits == 0);
+        mkt.replan(s2);
+        assert(mkt.snapshot().repos[0].files[0].fits == 0);
+        assert(g_http_calls.load() == calls_before_replan);
     }  // ~Market() joins browse/plan/worker threads deterministically (no sleep_for needed).
 
     // Clean up any temp files created by Market::save_queue / worker fetch.

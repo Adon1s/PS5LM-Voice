@@ -98,8 +98,10 @@ PS5_HOST=<console IP> scripts/ps5lm-app.sh screenshot out.bmp
   `NAME=value` a line) sets `RADV_`, `MESA_`, `ACO_`, `GGML_`, `LLAMA_` and `PS5LM_` switches before the
   GPU opens. `PS5LM_SCREEN=off` there starts the app without its screen, leaving its memory to the model;
   remove the line and restart PS5LM (a `load` request restarts it too) to bring the screen back.
-- PS5LM Voice: `PS5LM_SYSTEM_MIB=N` in `env.txt` (at most 512; off without it) lets a model use N MiB of the
-  system's memory on top of the app's own, and the planner counts it. The model's buffers go there once the app's
+- PS5LM Voice: Settings > Screen and memory > Borrow system memory (off, 128, 256 or 512 MB) lets a model use that
+  much of the system's memory on top of the app's own, and the planner counts it. It applies when a model next loads.
+  `PS5LM_SYSTEM_MIB=N` in `env.txt` (at most 512) does the same and wins over the row, `PS5LM_SYSTEM_MIB=0` too: it
+  turns the borrowing off whatever the row says. The model's buffers go there once the app's
   own pool would have less than `PS5LM_SYSTEM_KEEP_MIB` (768) free in one block; a value above the pool's size, such
   as 99999, puts them there first. When the system uses 128 MiB more of its swap than at the start, the model takes
   no more; what it has there stays until it is unloaded. The memory lines in `app.log` show how much is in use.

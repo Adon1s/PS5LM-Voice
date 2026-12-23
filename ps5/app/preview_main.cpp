@@ -54,6 +54,7 @@ bool load_font(hui::gfx::Renderer & r, const std::string & path, hui::gfx::Font 
 // A run as the console measured it: Qwen3.8-27B UD-Q2_K_XL, 64k, q4_0 cache.
 float g_loading = -1;  // >= 0: draw the loading state at this progress
 bool  g_decision = false;  // d1 Omni 600M instead of Qwen 3.8
+double g_system_gib = 0;   // PS5LM Voice: what the model has of the system's memory
 bool  g_empty = false;     // nothing loaded
 std::string g_phase;       // the app still starting
 // PS5LM Lean: Home's other states.
@@ -153,6 +154,7 @@ ps5lm::Live sample(float seconds, bool generating) {
     // PS5LM Lean: lean.12 on the console, screen on, Q2_K_XL ready (M, 2026-11-11).
     L.pool_gib    = 12.1875;
     L.free_gib    = 0.69;
+    L.system_gib  = g_system_gib;
     L.heap_gib    = 0.88;
     L.cpus        = 13;
     L.uptime_s    = 754 + seconds;
@@ -619,6 +621,28 @@ int main(int argc, char ** argv) {
     // PS5LM Lean: Screen and memory comes first; its rows, then on to Startup.
     step(30, press(A::confirm), false);
     shot("15-settings-screen-rows");
+    // PS5LM Voice: the row that borrows the system's memory: its choices, 512 chosen, 512 in use, and set by env.txt.
+    for (int i = 0; i < 3; ++i) {
+        step(15, nav(D::down), false);
+    }
+    step(30, press(A::confirm), false);
+    shot("15-settings-system-picker");
+    for (int i = 0; i < 3; ++i) {
+        step(15, nav(D::down), false);
+    }
+    step(30, press(A::confirm), false);
+    shot("15-settings-system-chosen");
+    dash.set_system_memory(512, false);
+    g_system_gib = 508.0 / 1024;
+    step(30, {}, false);
+    shot("15-settings-system-on");
+    dash.set_system_memory(256, true);
+    g_system_gib = 116.0 / 1024;
+    step(30, {}, false);
+    shot("15-settings-system-env");
+    dash.set_system_memory(0, false);
+    g_system_gib = 0;
+    dash.set_settings(settings);
     step(20, press(A::back), false);
     step(20, nav(D::down), false);
     step(20, press(A::confirm), false);

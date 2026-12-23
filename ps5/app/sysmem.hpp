@@ -4,8 +4,8 @@
 // the system instead, sceKernelMapNamedSystemFlexibleMemory (it adds the flag 0x2000; unemu-org/openprospero reads it
 // as "outside the game budget"). On 12.40 a title may use it, its GPU too (measured 2026-12-22, 64 MiB).
 //
-// - For the model: PS5LM_SYSTEM_MIB in env.txt, off without it. The GPU driver puts model buffers there once the app's
-//   own pool runs low (patches/mesa/0011).
+// - For the model: Settings > Borrow system memory, or PS5LM_SYSTEM_MIB in env.txt, which wins; off without either. The
+//   GPU driver puts model buffers there once the app's own pool runs low (patches/mesa/0011).
 // - The test: the `sysmem` request file (scripts/ps5lm-app.sh sysmem), which takes some and gives it back.
 //
 // The rules are apart from the console calls (sysmem_rules.cpp), so the PC can test them (sysmem_test.cpp).
@@ -27,11 +27,14 @@ struct SystemSetting {
     int         mib  = 0;               // the most of the system's memory the model may use; 0: none
     int         keep = kSystemKeepMib;  // the system's is used when the app's own pool would have less than this free
     std::string note;                   // what was wrong with the values given, or empty
+    std::string from;                   // "env.txt" or "Settings": which set mib; empty when neither did
 };
 
-// The values of PS5LM_SYSTEM_MIB and PS5LM_SYSTEM_KEEP_MIB (null: not set). A keep above the pool's size puts the model's
-// buffers in the system's memory first, to try it with a model that does not need it.
-SystemSetting system_setting(const char * mib, const char * keep);
+// The values of PS5LM_SYSTEM_MIB and PS5LM_SYSTEM_KEEP_MIB (null: not set), and the Settings row's (settings.hpp's
+// system_mib), which counts only when env.txt does not set PS5LM_SYSTEM_MIB: PS5LM_SYSTEM_MIB=0 there turns it off
+// whatever the row says. A keep above the pool's size puts the model's buffers in the system's memory first, to try it
+// with a model that does not need it.
+SystemSetting system_setting(const char * mib, const char * keep, uint32_t saved_mib = 0);
 
 // The pieces a model loads in, MiB, 0 for llama.cpp's own (1 GiB, which never fits there): as large as fits, up to 256.
 // The driver starts each piece on a 2 MiB boundary, about 1 MiB lost a piece: in 64 MiB pieces Q2_K_XL had 92 MiB less
@@ -43,6 +46,7 @@ void system_memory_begin(const SystemSetting & setting);
 // The main loop's, once a second: takes no more when the system has started swapping. Then, once, why.
 std::string system_memory_watch();
 int         system_memory_limit_mib();  // what the model may use, 0 when off; it stays when no more is taken
+int         system_memory_allows(int mib);  // what a start asking for that much would give now, for the plans
 double      system_memory_used_mib();
 std::string system_memory_line();       // for the memory line in app.log; empty when off
 

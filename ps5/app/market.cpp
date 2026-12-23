@@ -184,9 +184,12 @@ void Market::start(double budget_gib, const Settings & settings, const std::stri
     cache_dir_  = cache_dir.empty() ? std::string("/data/PS5LM/cache/prompts") : cache_dir;
 }
 
-void Market::replan(const Settings & settings) {
+void Market::replan(const Settings & settings, double budget_gib) {
     std::lock_guard<std::mutex> lock(mutex_);
     settings_ = settings;
+    if (budget_gib > 0) {
+        budget_gib_ = budget_gib;
+    }
     for (auto & r : view_.repos) {
         for (auto & f : r.files) {
             if (f.has_info && f.info.ok) {

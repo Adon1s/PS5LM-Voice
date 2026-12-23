@@ -34,6 +34,8 @@ int main() {
     custom.download_dir      = "/mnt/usb0/models";
     custom.report_kernel_log = true;
     custom.report_explained  = true;
+    custom.screen_sleep_min  = 15;
+    custom.system_mib        = 256;
     assert(ps5lm::save_settings(path.c_str(), custom));
     assert(ps5lm::load_settings(path.c_str()) == custom);
 
@@ -142,6 +144,17 @@ int main() {
     assert(clamped_hi.disk_cache_mib == 16384);
     assert(clamped_hi.kv_type == "q4_0");
     assert(clamped_hi.disk_cache == "on");
+
+    // 8. PS5LM Voice: system memory is off by default and only one of the row's choices.
+    assert(defaults.system_mib == 0);
+    for (const uint32_t mib : { 0u, 128u, 256u, 512u }) {
+        std::ofstream(path) << "{ \"system_mib\": " << mib << " }";
+        assert(ps5lm::load_settings(path.c_str()).system_mib == mib);
+    }
+    for (const char * bad : { "64", "300", "1024", "-128", "\"512\"", "512.5", "true", "null", "4294967296" }) {
+        std::ofstream(path) << "{ \"system_mib\": " << bad << " }";
+        assert(ps5lm::load_settings(path.c_str()).system_mib == 0);
+    }
 
     unlink(path.c_str());
     rmdir(dir);

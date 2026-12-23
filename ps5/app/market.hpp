@@ -94,7 +94,8 @@ class Market {
     // PS5LM Voice: what the screen holds while it is on, so a file too big now
     // can say it fits with the screen off; 0 without a screen.
     void set_screen_gib(double screen_gib);
-    void replan(const Settings & settings);  // re-plan cached MarketFile headers without refetch
+    // Re-plan cached MarketFile headers without refetch. PS5LM Voice: with a new budget too, when one is given.
+    void replan(const Settings & settings, double budget_gib = 0);
     static std::vector<MarketFile> parse_tree(const std::string & json_body);
     static std::vector<MarketJob>  jobs_for(const std::string & repo, const MarketFile & file, const std::string & dir);
     MarketView snapshot();

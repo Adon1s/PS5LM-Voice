@@ -18,9 +18,10 @@ int whole(const char * text) {
 
 }  // namespace
 
-SystemSetting system_setting(const char * mib, const char * keep) {
+SystemSetting system_setting(const char * mib, const char * keep, uint32_t saved_mib) {
     SystemSetting s;
     if (mib && *mib) {
+        s.from = "env.txt";
         s.mib = whole(mib);
         if (s.mib < 0) {
             s.mib = 0;
@@ -29,6 +30,9 @@ SystemSetting system_setting(const char * mib, const char * keep) {
             s.mib = kSystemMibMax;
             s.note = "PS5LM_SYSTEM_MIB is at most " + std::to_string(kSystemMibMax);
         }
+    } else if (saved_mib > 0) {
+        s.from = "Settings";
+        s.mib = (int) std::min<uint32_t>(saved_mib, kSystemMibMax);
     }
     if (keep && *keep) {
         s.keep = whole(keep);

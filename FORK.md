@@ -363,3 +363,21 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     free 1,056 / 1,080 when ready, 632 / 914 after the warm-up (lean.25: 1,056 / 1,080, 634 / 914); `stt` 1,479 ms from
     either copy (load 690-692 ms); push-to-talk (the `chat talk` request) loaded the title's copy in 72 ms, 152 MiB.
     Holding L2 on the controller not tried with this build yet. Docker build `a5b18783`, 229 s; release zip ~92 MB.
+- 2026-12-23 (lean.27, branch `lean27/system-memory`, from the system memory session's `test/system-memory` a244d28,
+  squashed): a model may borrow memory from the PS5's own side. **Experimental, off by default, tested on firmware
+  12.40 only.**
+  - Page tables: `param.json` asks for 32 MiB each for the CPU and the GPU instead of 64, always on. The app's pool is
+    64 MiB larger for every model: 12,544 MiB.
+  - Driver: `patches/mesa/0011` can put a model's buffers in memory charged to the system, up to a limit the app sets,
+    0 until it does. It imports `sceKernelMapNamedSystemFlexibleMemory` by name, setting on or off: a firmware without
+    that call may refuse to start the app at all. Not checked on any firmware but 12.40.
+  - Settings > Screen and memory > Borrow system memory: off, 128, 256 or 512 MB (`system_mib` in `settings.json`).
+    `PS5LM_SYSTEM_MIB` in `env.txt` wins over it. It applies when a model next loads; the Models page and Search plan
+    with the new amount at once. The memory bar shows the borrowed part, and a notification at the start says to close
+    the app before rest mode.
+  - The `sysmem` request is the test behind it. Its mode that looked for the console's limit is left out: it can freeze
+    a console.
+  - Measured with the test builds (2026-12-22 and 23): with it off, 1,118 / 1,144 MiB free when ready and 688 / 978
+    after the warm-up. With 512, UD-IQ3_XXS and its F16 projector at 8k ran 25 photos at 12.0 s without an error, 508
+    MiB of it borrowed, and all of it went back when the app closed.
+  - Not tried: rest mode with that memory in use, hours of use, a game beside it, a PS5 Pro.

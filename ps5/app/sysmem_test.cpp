@@ -74,6 +74,15 @@ int main() {
         CHECK(system_setting("128", bad).mib == 128 && system_setting("128", bad).keep == kSystemKeepMib);
         CHECK(!system_setting("128", bad).note.empty());
     }
+    // The Settings row counts when env.txt says nothing; env.txt wins, its 0 too.
+    CHECK(system_setting(nullptr, nullptr, 256).mib == 256 && system_setting(nullptr, nullptr, 256).from == "Settings");
+    CHECK(system_setting("", nullptr, 512).mib == 512 && system_setting("", nullptr, 512).keep == kSystemKeepMib);
+    CHECK(system_setting(nullptr, nullptr, 4096).mib == kSystemMibMax);
+    CHECK(system_setting(nullptr, nullptr, 0).mib == 0 && system_setting(nullptr, nullptr, 0).from.empty());
+    CHECK(system_setting("128", nullptr, 512).mib == 128 && system_setting("128", nullptr, 512).from == "env.txt");
+    CHECK(system_setting("0", nullptr, 512).mib == 0 && system_setting("0", nullptr, 512).from == "env.txt");
+    CHECK(system_setting("on", nullptr, 512).mib == 0 && !system_setting("on", nullptr, 512).note.empty());
+    CHECK(system_setting(nullptr, "0", 128).mib == 128 && system_setting(nullptr, "0", 128).keep == 0);
     // Pieces that fit there, as few as can be.
     CHECK(system_piece_mib(0) == 0 && system_piece_mib(16) == 64 && system_piece_mib(128) == 128);
     CHECK(system_piece_mib(256) == 256 && system_piece_mib(300) == 256 && system_piece_mib(512) == 256);

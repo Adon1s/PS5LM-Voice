@@ -200,8 +200,9 @@ void system_memory_begin(const SystemSetting & setting) {
     const int limit = sysmem_cap(SysmemSpec{ setting.mib, 16, 0, 0 }, g_start);
     radv_ps5_system_memory((uint64_t) limit << 20, (uint64_t) setting.keep << 20);
     g_limit_mib = limit;
-    log_line("system memory: the model may use %d MiB of it, once the app's own pool would have less than %d MiB free in one "
-             "block; the system's free swap is %.0f MiB\n", limit, setting.keep, g_start.swap_free);
+    log_line("system memory: the model may use %d MiB of it (from %s), once the app's own pool would have less than %d MiB "
+             "free in one block; the system's free swap is %.0f MiB\n", limit, setting.from.c_str(), setting.keep,
+             g_start.swap_free);
 }
 
 std::string system_memory_watch() {
@@ -222,6 +223,10 @@ std::string system_memory_watch() {
 
 int system_memory_limit_mib() {
     return g_limit_mib;
+}
+
+int system_memory_allows(int mib) {
+    return mib <= 0 ? 0 : sysmem_cap(SysmemSpec{ mib, 16, 0, 0 }, read_now());
 }
 
 double system_memory_used_mib() {
@@ -245,7 +250,7 @@ void run_sysmem(const std::string & text) {
         return;
     }
     if (g_limit_mib != 0) {  // the test sets the driver's limit itself
-        log_line("sysmem: RESULT not run: the model may be using the system's memory (PS5LM_SYSTEM_MIB in env.txt)\n");
+        log_line("sysmem: RESULT not run: the model may be using the system's memory (Settings, or PS5LM_SYSTEM_MIB in env.txt)\n");
         return;
     }
     if (g_running.exchange(true)) {

@@ -69,6 +69,7 @@ Settings load_settings(const char * path) {
     read_bool(j, "report_kernel_log", s.report_kernel_log);
     read_bool(j, "report_explained", s.report_explained);
     read_u32(j, "screen_sleep_min", s.screen_sleep_min);  // PS5LM Voice
+    read_u32(j, "system_mib", s.system_mib);              // PS5LM Voice
 
     const Settings defaults;
     if (s.ctx_cap == 0) {
@@ -88,6 +89,10 @@ Settings load_settings(const char * path) {
     if (s.download_dir.empty()) {
         s.download_dir = defaults.download_dir;
     }
+    // PS5LM Voice: only the row's own choices; anything else borrows nothing.
+    if (s.system_mib != 0 && s.system_mib != 128 && s.system_mib != 256 && s.system_mib != 512) {
+        s.system_mib = defaults.system_mib;
+    }
     return s;
 }
 
@@ -99,7 +104,7 @@ bool save_settings(const char * path, const Settings & s) {
         { "introspect", s.introspect },
         { "scratch_limit_gib", s.scratch_limit_gib }, { "download_dir", s.download_dir },
         { "report_kernel_log", s.report_kernel_log }, { "report_explained", s.report_explained },
-        { "screen_sleep_min", s.screen_sleep_min },
+        { "screen_sleep_min", s.screen_sleep_min }, { "system_mib", s.system_mib },
     };
     std::ofstream out(path);
     out << j.dump(2) << "\n";

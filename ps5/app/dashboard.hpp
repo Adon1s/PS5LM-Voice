@@ -74,6 +74,12 @@ class Dashboard {
     void open_library();  // the models on this console, cursor on the loaded one
     void show_downloads();
     void set_settings(const Settings & s) { settings_ = s; }
+    // PS5LM Voice: what this start of the app asked for of the system's memory, MiB, and whether env.txt set it
+    // (PS5LM_SYSTEM_MIB, which wins over the Settings row).
+    void set_system_memory(int mib, bool from_env) {
+        system_now_mib_ = mib;
+        system_from_env_ = from_env;
+    }
     const Settings & settings() const { return settings_; }
     void set_logs(std::vector<std::string> app, std::vector<std::string> llama);
     bool wants_logs() const;  // the logs are on screen: keep them fresh
@@ -267,6 +273,8 @@ class Dashboard {
     bool  picker_ = false;          // a row's choices are open in a list under it
     int   picker_cursor_ = 0;
     bool  full_storage_ = true;     // /data is open to the app
+    int   system_now_mib_ = 0;      // PS5LM Voice: set_system_memory()
+    bool  system_from_env_ = false;
     double app_storage_gib_ = 16;
     bool  storage_dialog_ = false;  // full storage is closed: use the app's own, or how to open it
     bool  storage_howto_ = false;   // ... showing how to open it

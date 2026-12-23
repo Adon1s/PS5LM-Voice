@@ -110,7 +110,7 @@ constexpr int          kMarketChipCount = 7;
 // ---- Settings -------------------------------------------------------------------
 
 enum class Setting : int { auto_load, default_model, ctx_cap, kv_type, disk_cache, disk_cache_mib, sounds, tools, introspect, scratch_limit, clear_scratch, download_dir,
-                           storage, debug_report, report_kernel_log, screen_off, screen_reload, screen_sleep };
+                           storage, debug_report, report_kernel_log, screen_off, screen_reload, screen_sleep, system_memory };
 
 struct SettingRow {
     Setting      id;
@@ -134,8 +134,11 @@ constexpr SettingCategory kCategories[] = {
         { Setting::screen_reload, "Turn off and reload the model",
           "The freed memory in one piece, for a model that needs all of it. About 20 seconds" },
         { Setting::screen_sleep, "Sleep the screen after",
-          "No button pressed for this long: the screen sleeps and frees its memory; any button wakes it" } },
-      3 },
+          "No button pressed for this long: the screen sleeps and frees its memory; any button wakes it" },
+        // PS5LM Voice (sysmem.hpp); draw_settings says when env.txt or a choice not yet applied changes this.
+        { Setting::system_memory, "Borrow system memory",
+          "Experimental: the PS5's own memory, for the model. Close the app before rest mode" } },
+      4 },
     { "Startup",
       { { Setting::auto_load, "Load a model at launch", "Off: the app opens and waits for a choice" },
         { Setting::default_model, "Model to load", "One of the models on this PS5" } },
@@ -175,6 +178,7 @@ constexpr const char * kDiskCacheSteps[] = { "off", "auto", "on" };
 constexpr uint32_t     kDiskCacheMibSteps[] = { 2048, 4096, 8192, 16384, 32768 };
 constexpr uint32_t     kScratchSteps[] = { 1, 2, 5, 10, 20 };
 constexpr uint32_t     kSleepSteps[] = { 0, 5, 15, 30, 60 };  // PS5LM Lean: minutes, 0 never
+constexpr uint32_t     kSystemSteps[] = { 0, 128, 256, 512 };  // PS5LM Voice: MiB of the system's memory, 0 off
 
 constexpr int   kLogLines = 20;
 constexpr float kLogLineH = 29.0f;
@@ -558,6 +562,8 @@ std::string setting_text(const Settings & s, Setting id, const std::vector<Model
             return s.screen_sleep_min == 0  ? std::string("Never")
                  : s.screen_sleep_min == 60 ? std::string("1 hour")
                  : format(s.screen_sleep_min == 1 ? "%.0f minute" : "%.0f minutes", (double) s.screen_sleep_min);
+        case Setting::system_memory:
+            return s.system_mib == 0 ? std::string("Off") : format("%.0f MB", (double) s.system_mib);
         case Setting::download_dir: {
             for (const auto & d : drives) {
                 if (d.models == s.download_dir) {
@@ -681,6 +687,15 @@ std::vector<Choice> choices_of(const Settings & s, Setting id, const std::vector
                 shown.screen_sleep_min = m;
                 add(setting_text(shown, Setting::screen_sleep, models, drives), m == 0 ? "The screen stays on" : "",
                     s.screen_sleep_min == m, [m](Settings & v) { v.screen_sleep_min = m; });
+            }
+            break;
+        case Setting::system_memory:
+            for (uint32_t m : kSystemSteps) {
+                Settings shown = s;
+                shown.system_mib = m;
+                add(setting_text(shown, Setting::system_memory, models, drives),
+                    m == 0 ? "The app's own memory only" : m == 512 ? "The most tested" : "", s.system_mib == m,
+                    [m](Settings & v) { v.system_mib = m; });
             }
             break;
         case Setting::download_dir:
@@ -3097,6 +3112,15 @@ void Dashboard::draw_settings(gfx::DrawList & l) const {
         if (r.id == Setting::screen_off) {
             help = "Frees " + screen_mb() + " for the model. Hold Triangle for 2 seconds to bring it back";
         }
+        // PS5LM Voice: what the model may borrow now, when that is not what the row says.
+        if (r.id == Setting::system_memory) {
+            const std::string now = system_now_mib_ > 0 ? format("%.0f MB", (double) system_now_mib_) : std::string("off");
+            if (system_from_env_) {
+                help = "Now " + now + ", from PS5LM_SYSTEM_MIB in env.txt, which wins over this row";
+            } else if ((int) settings_.system_mib != system_now_mib_) {
+                help = "Now " + now + "; this applies when a model next loads. Close the app before rest mode";
+            }
+        }
         put(l, f.regular, f.regular.font->fit(help, 20, kRight - kListX - 340),
              kListX + 28, y + 66, 20, status && report_status_.rfind("Failed", 0) == 0 ? kRed : status ? kInk2 : kInk3);
         const float cy = y + kRowH * 0.5f;
@@ -3419,14 +3443,20 @@ void Dashboard::draw_memory(gfx::DrawList & l, float x, float y, float w) const 
     const double pool = std::max(0.0, live_.pool_gib + live_.system_gib), free = std::clamp(live_.free_gib, 0.0, pool);
     const double used = pool - free;
     const double scr = std::min(used, screen_.cost_gib), held = used - scr;
+    const double lent = std::clamp(live_.system_gib, 0.0, held);  // PS5LM Voice: the model's, from the system's memory
     put(l, f.regular, "Memory", x, y, 22, kInk2);
     put(l, f.regular, format("%.1f", used) + " of " + gb(pool), x + w, y, 22, kInk, gfx::Align::right);
     const float by = y + 16, bh = 6;
     l.rounded_rect({ x, by, w, bh }, 3, kHair);
     if (pool > 0) {
         const float wm = w * (float) (held / pool), ws = w * (float) (scr / pool);
-        if (wm > 2) {
-            l.rounded_rect({ x, by, wm, bh }, 3, kInk.with_alpha(0.8f));
+        // PS5LM Voice: what the system lent is the end of the model's part, in a fainter ink.
+        const float wl = w * (float) (lent / pool), own = wl > 2 ? wm - wl - 3 : wm;
+        if (own > 2) {
+            l.rounded_rect({ x, by, own, bh }, 3, kInk.with_alpha(0.8f));
+        }
+        if (wl > 2) {
+            l.rounded_rect({ x + wm - wl, by, wl, bh }, 3, kInk.with_alpha(0.4f));
         }
         if (ws > 2) {
             l.rounded_rect({ x + wm + 3, by, std::max(4.0f, ws - 3), bh }, 3, kBlue);
@@ -3440,7 +3470,11 @@ void Dashboard::draw_memory(gfx::DrawList & l, float x, float y, float w) const 
         kx += put(l, f.regular, label, kx, ky, 20, text) + 30;
     };
     if (w >= 600 && held >= 0.05) {
-        key(kInk.with_alpha(0.8f), (live_.model_label.empty() ? "App " : "Model ") + gb(held), kInk2);
+        key(kInk.with_alpha(0.8f), (live_.model_label.empty() ? "App " : "Model ") + gb(held - lent), kInk2);
+    }
+    if (system_now_mib_ > 0 && w >= 600) {
+        key(kInk.with_alpha(0.4f), format("Borrowed %.0f", lent * 1024.0) + format(" of %.0f MB", (double) system_now_mib_),
+            kInk2);
     }
     key(kBlue, "Screen " + format("%.0f MB", std::round(screen_.cost_gib * 1024.0 / 10.0) * 10.0), kInk);
     key(kHair, "Free " + gb(free), kInk2);
