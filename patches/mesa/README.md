@@ -18,8 +18,8 @@ the RADV archive lacks `0010`.
 - `0011` (PS5LM Voice): buffers in memory charged to the system instead of the title, up to a
   limit the app sets (`radv_ps5_system_memory`), 0 until it does. The app sets one only when asked:
   Settings > Borrow system memory, `PS5LM_SYSTEM_MIB` in `env.txt`, or the `sysmem gpu=1` test
-  (`ps5/app/sysmem.hpp`). It imports `sceKernelMapNamedSystemFlexibleMemory` by name, so a system
-  software without that call would refuse to start the title; tested on 12.40 only.
+  (`ps5/app/sysmem.hpp`). It imports libkernel's `sceKernelMapNamedSystemFlexibleMemory`, which is
+  in every system software from 1.00 to 13.60 (45 export lists, by NID); used on 12.40 only.
 
 0008 and 0009 change nothing unless asked. On the console neither made generation faster
 (2026-10-16, Qwen3.5 0.8B and 9B), so the app does not ask. Put the switches in

@@ -369,8 +369,9 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   - Page tables: `param.json` asks for 32 MiB each for the CPU and the GPU instead of 64, always on. The app's pool is
     64 MiB larger for every model: 12,544 MiB.
   - Driver: `patches/mesa/0011` can put a model's buffers in memory charged to the system, up to a limit the app sets,
-    0 until it does. It imports `sceKernelMapNamedSystemFlexibleMemory` by name, setting on or off: a firmware without
-    that call may refuse to start the app at all. Not checked on any firmware but 12.40.
+    0 until it does. It imports `sceKernelMapNamedSystemFlexibleMemory` from libkernel, which all 45 firmwares with a
+    published export list have, 1.00 to 13.60 (checked by NID, 2026-12-23), so the app starts on them as before. What
+    the call gives a title there, and how much the system can spare, was measured on 12.40 only.
   - Settings > Screen and memory > Borrow system memory: off, 128, 256 or 512 MB (`system_mib` in `settings.json`).
     `PS5LM_SYSTEM_MIB` in `env.txt` wins over it. It applies when a model next loads; the Models page and Search plan
     with the new amount at once. The memory bar shows the borrowed part, and a notification at the start says to close
