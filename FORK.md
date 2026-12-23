@@ -351,3 +351,15 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     (all free 904 -> 1,251) with the server answering, on again in 202 ms; USB keyboard, mouse and HDMI-CEC input
     opened. Triage fell back to the 4090 at 10:02:42 and came back to the PS5 at 10:03:43. Screenshots:
     `D:\ps5lm-work\notes\ui-lean25\`.
+- 2026-12-22 (lean.26, `054144c` + `a5b1878`, from the "PS5 Linux RAM allocation" session, Steven's OK): voice works
+  from a fresh install; the title carries the speech model.
+  - `scripts/build-app.sh` downloads whisper.cpp's `ggml-base.en-q5_1.bin` (60 MB, pinned by Hugging Face revision
+    `5359861c` and sha256 `4baf70dd...`, checked at every build; not in git) into the title's `assets/whisper`, with
+    its MIT notice (`ps5/app/assets/whisper/LICENSE.txt`).
+  - The app reads `/data/PS5LM/whisper` first and falls back to the title's copy (`ps5/app/stt_model.hpp`, host test
+    `stt_model_test.cpp` in the title check and CI); `stt.cpp` and `chat.cpp` both go through it. README and
+    `docs/CONSOLE.md` drop the manual download.
+  - Measured on the console (installed 2026-12-22 18:12 over the lean.25 release, standing setting): MiB largest / all
+    free 1,056 / 1,080 when ready, 632 / 914 after the warm-up (lean.25: 1,056 / 1,080, 634 / 914); `stt` 1,479 ms from
+    either copy (load 690-692 ms); push-to-talk (the `chat talk` request) loaded the title's copy in 72 ms, 152 MiB.
+    Holding L2 on the controller not tried with this build yet. Docker build `a5b18783`, 229 s; release zip ~92 MB.
