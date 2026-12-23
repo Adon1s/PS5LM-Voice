@@ -109,7 +109,7 @@ PS5_HOST=<console IP> scripts/ps5lm-app.sh screenshot out.bmp
     there, 25 photos at 12.0 s and text at 20.6 tok/s, also with the console's menus and Remote Play in use. All of
     it goes back when the app closes. The idle console spared about 1,024 MiB before it swapped; the menus and Remote
     Play take about 310 of that.
-  - **Close PS5LM Voice before rest mode.** Rest mode with this memory in use has not been tried. Memory the system
+  - **Close PS5LM Voice before rest mode.** Rest mode with this memory in use passed one short test (2026-12-23); a long sleep has not been tried. Memory the system
     lacks can slow it down or freeze it: experimental.
 - The artwork comes from SVG: `brand/build.py` draws the icon and the home screen background with
   their letters outlined (see `brand/README.md`), and `scripts/render-artwork.sh` renders them to PNG.

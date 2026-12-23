@@ -387,4 +387,8 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     8 photos at 12.2 s each, no swap used, 290 MiB free at the lowest (60 in one piece). A switch to another model gave
     all of it back within a second. With 512 on, Q2_K_XL borrows too (166 MiB after the warm-up): the driver keeps 768
     MiB of the app's own pool free first.
-  - Not tried: rest mode with that memory in use, hours of use, a game beside it, a PS5 Pro.
+  - Rest mode with the app open, one round each of about a minute (2026-12-23): with borrowing off, and with 402 MiB
+    borrowed. Both times the app resumed in the same process once the user was signed in, at the same speed; photos were
+    answered as before, and closing the app gave the borrowed memory back. The in-app advice to close it first stays
+    until a long sleep has been tried.
+  - Not tried: a long sleep, hours of use, a game beside it, a PS5 Pro.
