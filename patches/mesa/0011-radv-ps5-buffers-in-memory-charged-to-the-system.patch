@@ -1,0 +1,187 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Steven Yates <66648174+Adon1s@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 22:40:00 -0600
+Subject: [PATCH] radv/ps5: buffers in memory charged to the system
+
+A title's direct and flexible memory share one budget, 12,736 MiB on a PS5.
+libkernel also maps flexible memory charged to the system, and the console
+gives a title GPU read and write access to it (measured on 12.40). Buffers of
+2 MiB and more outside the shaders' window can go there, up to
+radv_ps5_system_memory()'s limit, when they would leave the direct pool's
+largest free block under an amount the application wants kept. The limit is 0
+until the application sets one.
+---
+ src/amd/vulkan/winsys/ps5/radv_ps5_platform.c | 99 ++++++++++++++++++-
+ src/amd/vulkan/winsys/ps5/radv_ps5_platform.h | 15 +++
+ 2 files changed, 113 insertions(+), 1 deletion(-)
+
+diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c b/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
+index 67b304f..dafb359 100644
+--- a/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
++++ b/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
+@@ -286,6 +286,84 @@ radv_ps5_memory_available_bytes(void)
+    return available;
+ }
+ 
++/* libkernel's, not declared by the SDK: sceKernelMapNamedFlexibleMemory with the
++ * mapping charged to the system. */
++int32_t sceKernelMapNamedSystemFlexibleMemory(void **address, size_t length, int32_t protection, int32_t flags,
++                                              const char *name);
++
++static uint64_t radv_ps5_system_limit;
++static uint64_t radv_ps5_system_keep;
++static uint64_t radv_ps5_system_used;
++
++void
++radv_ps5_system_memory(uint64_t limit_bytes, uint64_t keep_bytes)
++{
++   p_atomic_set(&radv_ps5_system_keep, keep_bytes);
++   p_atomic_set(&radv_ps5_system_limit, limit_bytes);
++}
++
++uint64_t
++radv_ps5_system_memory_used(void)
++{
++   return p_atomic_read(&radv_ps5_system_used);
++}
++
++/* Whether a buffer may go to the system's memory at all, and whether it goes
++ * there before the title's: when the title's largest free block would be left
++ * with less than it is to keep. */
++static bool
++radv_ps5_system_may(uint64_t bytes, bool window32)
++{
++   return !window32 && bytes >= RADV_PS5_LARGE_BYTES && p_atomic_read(&radv_ps5_system_limit) != 0;
++}
++
++static bool
++radv_ps5_system_before_title(uint64_t bytes)
++{
++   const uint64_t keep = p_atomic_read(&radv_ps5_system_keep);
++   const uint64_t available = radv_ps5_memory_available_bytes();
++   return available < keep || available - keep < bytes;
++}
++
++/* bytes and alignment as radv_ps5_memory_alloc rounded them. */
++static bool
++radv_ps5_memory_alloc_system(uint64_t bytes, uint64_t alignment, struct radv_ps5_memory *out)
++{
++   const uint64_t limit = p_atomic_read(&radv_ps5_system_limit);
++   if (bytes > limit)
++      return false;
++   if (p_atomic_add_return(&radv_ps5_system_used, bytes) > limit) {
++      p_atomic_add(&radv_ps5_system_used, -(int64_t)bytes);
++      return false;
++   }
++
++   const uint32_t granules = (uint32_t)DIV_ROUND_UP(bytes, RADV_PS5_LARGE_BYTES);
++   const uint32_t granule =
++      radv_ps5_granules_take(&radv_ps5_region, granules, (uint32_t)MAX2(alignment / RADV_PS5_LARGE_BYTES, 1));
++   if (granule != UINT32_MAX) {
++      void *const hint = (void *)(uintptr_t)(RADV_PS5_REGION_BASE + (uint64_t)granule * RADV_PS5_LARGE_BYTES);
++      void *address = hint;
++      const int32_t result =
++         sceKernelMapNamedSystemFlexibleMemory(&address, bytes, RADV_PS5_PROTECTION, 0, "radv system");
++      if (result == 0 && address == hint) {
++         *out = (struct radv_ps5_memory){
++            .cpu = address,
++            .bytes = bytes,
++            .physical = -1,
++            .granule = granule,
++            .granules = granules,
++            .system = true,
++         };
++         return true;
++      }
++      if (result == 0)
++         sceKernelMunmap(address, bytes);
++      radv_ps5_granules_give(&radv_ps5_region, granule, granules);
++   }
++   p_atomic_add(&radv_ps5_system_used, -(int64_t)bytes);
++   return false;
++}
++
+ bool
+ radv_ps5_memory_alloc(uint64_t bytes, uint64_t alignment, bool window32, struct radv_ps5_memory *out)
+ {
+@@ -296,10 +374,14 @@ radv_ps5_memory_alloc(uint64_t bytes, uint64_t alignment, bool window32, struct
+       alignment = MAX2(alignment, RADV_PS5_LARGE_BYTES);
+    alignment = util_next_power_of_two64(alignment);
+ 
++   const bool system = radv_ps5_system_may(bytes, window32);
++   if (system && radv_ps5_system_before_title(bytes) && radv_ps5_memory_alloc_system(bytes, alignment, out))
++      return true;
++
+    int64_t physical = -1;
+    if (sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), bytes, alignment,
+                                      RADV_PS5_DIRECT_TYPE, &physical) != 0)
+-      return false;
++      return system && radv_ps5_memory_alloc_system(bytes, alignment, out);
+ 
+    /* A window buffer goes where the kernel puts a mapping it is given no
+     * address for, which is the window (PS5_Vulkan R86); anything else goes in
+@@ -645,6 +727,8 @@ radv_ps5_memory_free(struct radv_ps5_memory *memory)
+    radv_ps5_granules_give(&radv_ps5_region, memory->granule, memory->granules);
+    if (memory->physical >= 0)
+       sceKernelReleaseDirectMemory(memory->physical, memory->bytes);
++   if (memory->system)
++      p_atomic_add(&radv_ps5_system_used, -(int64_t)memory->bytes);
+    *memory = (struct radv_ps5_memory){.physical = -1};
+ }
+ 
+@@ -781,6 +865,19 @@ radv_ps5_memory_unmap_at(void *address, uint64_t bytes, bool reserve)
+ 
+ /* --------------------------------------------------------------- host model */
+ 
++void
++radv_ps5_system_memory(uint64_t limit_bytes, uint64_t keep_bytes)
++{
++   (void)limit_bytes;
++   (void)keep_bytes;
++}
++
++uint64_t
++radv_ps5_system_memory_used(void)
++{
++   return 0;
++}
++
+ /* The window is reserved at the console's address, so 32-bit pointers carry
+  * the same high word on both; buffers outside it are ordinary mappings. */
+ static struct radv_ps5_granules radv_ps5_window;
+diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_platform.h b/src/amd/vulkan/winsys/ps5/radv_ps5_platform.h
+index f203fad..edf0136 100644
+--- a/src/amd/vulkan/winsys/ps5/radv_ps5_platform.h
++++ b/src/amd/vulkan/winsys/ps5/radv_ps5_platform.h
+@@ -48,6 +48,8 @@ struct radv_ps5_memory {
+    uint32_t granule;
+    uint32_t granules;
+    bool window_replay;
++   /* Charged to the system, not to the title (radv_ps5_system_memory). */
++   bool system;
+ };
+ 
+ /* Initialises AGC once per process. It has to run from the title's own
+@@ -72,6 +74,19 @@ void radv_ps5_memory_free(struct radv_ps5_memory *memory);
+ bool radv_ps5_memory_alloc_replayable(uint64_t bytes, uint64_t alignment, bool window32, uint64_t replay_va,
+                                       struct radv_ps5_memory *out);
+ 
++/* A title's memory is limited, its direct memory and its flexible memory
++ * together. The console also lets a title map flexible memory that is charged
++ * to the system instead, with GPU access. This allows the driver up to
++ * limit_bytes of it for buffers of 2 MiB and more outside the shaders' window:
++ * for one that would leave the direct pool's largest free block under
++ * keep_bytes, or that the pool has no room for. UINT64_MAX to keep puts them
++ * there first. The system needs memory of its own, so the limit is 0 until the
++ * application sets one. A new limit leaves the buffers that exist where they
++ * are. */
++void radv_ps5_system_memory(uint64_t limit_bytes, uint64_t keep_bytes);
++/* Bytes of it in use. */
++uint64_t radv_ps5_system_memory_used(void);
++
+ /* Host memory the application allocated, given GPU read and write access
+  * where the CPU keeps its own: the GPU then reaches it at the CPU's address
+  * (VK_EXT_external_memory_host). Whole pages. */
+-- 
+2.47.3
+
