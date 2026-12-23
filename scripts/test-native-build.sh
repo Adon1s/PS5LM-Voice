@@ -82,6 +82,9 @@ run_with_timeout 60 "$output/tools/stt_audio_test"
 # PS5LM Voice: the user's speech model or the title's own (ps5/app/stt_model.hpp).
 clang++ -std=c++17 -O1 -Wall -Wextra -Werror ps5/app/stt_model_test.cpp -o "$output/tools/stt_model_test"
 run_with_timeout 60 "$output/tools/stt_model_test"
+# PS5LM Voice: the system-memory test's rules (ps5/app/sysmem_rules.cpp).
+clang++ -std=c++17 -O1 -Wall -Wextra -Werror ps5/app/sysmem_test.cpp ps5/app/sysmem_rules.cpp -o "$output/tools/sysmem_test"
+run_with_timeout 60 "$output/tools/sysmem_test"
 # PS5LM Voice: which chat turns fit the context (ps5/app/chat_history.cpp).
 clang++ -std=c++17 -O1 ps5/app/chat_history_test.cpp ps5/app/chat_history.cpp -o "$output/tools/chat_history_test"
 run_with_timeout 60 "$output/tools/chat_history_test"

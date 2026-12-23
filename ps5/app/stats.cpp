@@ -2,6 +2,7 @@
 #include "stats.hpp"
 #include "log.hpp"
 #include "storage.hpp"
+#include "sysmem.hpp"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -363,7 +364,7 @@ void StatsCollector::set_state(ServerState s) {
     }
     // Loading starts from what the pool holds now; progress is measured against
     // what the model and its cache will add.
-    load_base_ = s == ServerState::loading ? live_.pool_gib - live_.free_gib : -1;
+    load_base_ = s == ServerState::loading ? live_.pool_gib - live_.free_gib + live_.system_gib : -1;
     live_.load_progress = s == ServerState::loading ? 0.0f : -1.0f;
 }
 
@@ -393,7 +394,7 @@ void StatsCollector::run() {
             slots = http_get(port_, "/slots", kLlamaPollTimeoutS);
         }
 
-        double pool = 0, free = 0, heap = 0;
+        double pool = 0, free = 0, heap = 0, system = 0;
 #ifdef __PROSPERO__
         const int64_t pool_bytes = sceKernelGetDirectMemorySize();
         int64_t       at = 0;
@@ -404,6 +405,7 @@ void StatsCollector::run() {
         pool = pool_bytes / kGiB;
         free = avail / kGiB;
         heap = ps5lm::heap_cheap().mapped / kGiB;
+        system = ps5lm::system_memory_used_mib() / 1024;
 #endif
 
         float soc_t = -1000, cpu_t = -1000, watts = 0, ghz = 0;
@@ -492,9 +494,10 @@ void StatsCollector::run() {
         live_.pool_gib = pool;
         live_.free_gib = free;
         live_.heap_gib = heap;
+        live_.system_gib = system;
         live_.cpu_use  = (float) std::min(1.0, (cpu - last_cpu) / (dt * live_.cpus));
         if (live_.state == ServerState::loading && load_base_ >= 0 && live_.model_gib + live_.kv_gib > 0) {
-            const double added = (pool - free) - load_base_;
+            const double added = (pool - free + system) - load_base_;
             live_.load_progress = (float) std::clamp(added / (live_.model_gib + live_.kv_gib), 0.0, 0.99);
         }
         push(live_.cpu_history, live_.cpu_use);

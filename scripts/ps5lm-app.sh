@@ -18,6 +18,7 @@
 #                                            after each request and every 10 s on or off
 #   scripts/ps5lm-app.sh bench-read <file>   probe: sequential and random read speed of a model file, see app.log
 #   scripts/ps5lm-app.sh bench-memory        probe: the pools and the largest block that allocates, see app.log
+#   scripts/ps5lm-app.sh sysmem [spec]       PS5LM Voice test: memory from the system's side (spec: ps5/app/sysmem.hpp)
 #   scripts/ps5lm-app.sh mic [spec]          PS5LM Voice probe: record from the controller's microphone to mic-test.wav
 #                                            in the data folder, calls and levels in app.log (spec: ps5/app/probes.hpp)
 #   scripts/ps5lm-app.sh stt [spec]          PS5LM Voice: transcribe a mic-test WAV or a new take with whisper.cpp on the
@@ -96,6 +97,7 @@ case ${1:-} in
     trim) request trim "${2:--}" ;;
     bench-read) request bench-read "${2:?a model file on the console, several GiB}" ;;
     bench-memory) request bench-memory ;;
+    sysmem) request sysmem "${2:--}" ;;
     mic) request mic "${2:--}" ;;
     stt) request stt "${2:--}" ;;
     chat) request chat "${2:-show}" ;;

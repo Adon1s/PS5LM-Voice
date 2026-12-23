@@ -98,6 +98,17 @@ PS5_HOST=<console IP> scripts/ps5lm-app.sh screenshot out.bmp
   `NAME=value` a line) sets `RADV_`, `MESA_`, `ACO_`, `GGML_`, `LLAMA_` and `PS5LM_` switches before the
   GPU opens. `PS5LM_SCREEN=off` there starts the app without its screen, leaving its memory to the model;
   remove the line and restart PS5LM (a `load` request restarts it too) to bring the screen back.
+- PS5LM Voice: `PS5LM_SYSTEM_MIB=N` in `env.txt` (at most 512; off without it) lets a model use N MiB of the
+  system's memory on top of the app's own, and the planner counts it. The model's buffers go there once the app's
+  own pool would have less than `PS5LM_SYSTEM_KEEP_MIB` (768) free in one block; a value above the pool's size, such
+  as 99999, puts them there first. When the system uses 128 MiB more of its swap than at the start, the model takes
+  no more; what it has there stays until it is unloaded. The memory lines in `app.log` show how much is in use.
+  - Measured on a base PS5, 12.40 (2026-12-23): Qwen 3.8 27B UD-IQ3_XXS with its F16 projector at 8k ran with 508 MiB
+    there, 25 photos at 12.0 s and text at 20.6 tok/s, also with the console's menus and Remote Play in use. All of
+    it goes back when the app closes. The idle console spared about 1,024 MiB before it swapped; the menus and Remote
+    Play take about 310 of that.
+  - **Close PS5LM Voice before rest mode.** Rest mode with this memory in use has not been tried. Memory the system
+    lacks can slow it down or freeze it: experimental.
 - The artwork comes from SVG: `brand/build.py` draws the icon and the home screen background with
   their letters outlined (see `brand/README.md`), and `scripts/render-artwork.sh` renders them to PNG.
   `scripts/bake-fonts.sh` bakes Manrope for the dashboard.

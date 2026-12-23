@@ -59,6 +59,7 @@
 #include "probes.hpp"
 #include "report.hpp"
 #include "stt.hpp"
+#include "sysmem.hpp"
 #include "settings.hpp"
 #include "storage.hpp"
 #include "stats.hpp"
@@ -403,6 +404,7 @@ void log_memory(const char * when, bool devices = true, double trim_ms = -1) {
     }
     appendf(line, ", arenas %u, libc fallbacks %llu, requests %llu, in flight %d]", heap.arenas, heap.libc_fallbacks,
             (unsigned long long) ps5lm::heap_requests_ended(), ps5lm::heap_requests_in_flight());
+    line += ps5lm::system_memory_line();  // PS5LM Voice: only with PS5LM_SYSTEM_MIB
     for (size_t i = 0; devices && i < ggml_backend_dev_count(); i++) {
         size_t free = 0, total = 0;
         ggml_backend_dev_memory(ggml_backend_dev_get(i), &free, &total);
@@ -611,6 +613,10 @@ void write_report(ReportJob job) {
     sceKernelAvailableFlexibleMemorySize(&flex_free);
     in.memory = { "Direct memory pool " + gib(job.live.pool_gib) + ", " + gib(job.live.free_gib) + " free, CPU heap " + gib(job.live.heap_gib),
                   "Flexible memory " + std::to_string(flex >> 20) + " MiB, " + std::to_string(flex_free >> 20) + " MiB free" };
+    if (ps5lm::system_memory_limit_mib() > 0) {
+        in.memory.push_back("System memory for the model (PS5LM_SYSTEM_MIB): " + gib(job.live.system_gib) + " of " +
+                            std::to_string(ps5lm::system_memory_limit_mib()) + " MiB");
+    }
     for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
         size_t free = 0, total = 0;
         ggml_backend_dev_memory(ggml_backend_dev_get(i), &free, &total);
@@ -716,7 +722,7 @@ void * run_server(void *) {
 // ---- models -------------------------------------------------------------------------
 
 struct Models {
-    double                 budget_gib = 0;   // GPU memory free before any model
+    double                 budget_gib = 0;   // GPU memory free before any model, with PS5LM_SYSTEM_MIB's
     double                 screen_gib = 0;   // PS5LM Lean: what the screen holds while it is on, else 0
     std::vector<ModelRow>  rows;
     std::string            running;          // path of the model llama-server has
@@ -1032,6 +1038,14 @@ int main(int, char **) {
                           std::strcmp(screen_switch, "off") == 0;
     const bool screen_on = !headless && (screen_txt.empty() || screen_txt[0] != "off");
 
+    // PS5LM Voice: memory from the system's side for the model (sysmem.hpp), off unless env.txt asks; the size of a
+    // model's pieces is read when the GPU opens. Not for a worker: its memory belongs to the controller's plan.
+    const ps5lm::SystemSetting system_memory =
+        worker ? ps5lm::SystemSetting{} : ps5lm::system_setting(getenv("PS5LM_SYSTEM_MIB"), getenv("PS5LM_SYSTEM_KEEP_MIB"));
+    if (const uint64_t piece = ps5lm::system_piece_mib(system_memory.mib); piece > 0) {
+        setenv("GGML_VK_SUBALLOCATION_BLOCK_SIZE", std::to_string(piece << 20).c_str(), 0);
+    }
+
     // What the screen costs, measured at each start with the screen on (the
     // largest free block before the display opens and after its first frame)
     // and kept in screen-cost.txt, so a start without the screen can still say
@@ -1343,6 +1357,9 @@ int main(int, char **) {
                 models.budget_gib = free / 1073741824.0;
             }
         }
+        // PS5LM Voice: from here the driver may use the system's memory too, and the plans count it.
+        ps5lm::system_memory_begin(system_memory);
+        models.budget_gib += ps5lm::system_memory_limit_mib() / 1024.0;
 
         models.scan(stats);
 
@@ -1538,6 +1555,10 @@ int main(int, char **) {
             log_memory("after the warm-up");
         }
         was_serving = serving;
+        // PS5LM Voice: the system's memory, once a second: no more for the model when the system runs short.
+        if (n % 60 == 30 && !ps5lm::system_memory_watch().empty()) {
+            notify("PS5LM Voice: the system is short of memory, so the model takes no more of it");
+        }
         // Once a second while a model loads, where the memory goes (PS5LM
         // Lean). No device figures: asking ggml from this thread mid-load may
         // not be safe.
@@ -2034,6 +2055,8 @@ int main(int, char **) {
                 std::thread(probe_read, f).detach();
             } else if (!take_request_file(data_path("bench-memory")).empty()) {
                 std::thread(probe_memory, !models.running.empty()).detach();
+            } else if (std::string sys = take_request_file(data_path("sysmem")); !sys.empty()) {
+                ps5lm::start_sysmem(sys);  // PS5LM Voice, test: memory from the system's side
             } else if (std::string mic = take_request_file(data_path("mic")); !mic.empty()) {
                 std::thread(probe_mic, mic).detach();  // PS5LM Lean, probe/mic: a recording from the controller
             } else if (std::string stt = take_request_file(data_path("stt")); !stt.empty()) {

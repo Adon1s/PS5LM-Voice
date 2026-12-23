@@ -1,0 +1,88 @@
+// Host test for sysmem_rules.cpp: c++ -std=c++17 sysmem_test.cpp sysmem_rules.cpp && ./a.out
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "sysmem.hpp"
+
+#include <cstdio>
+
+using namespace ps5lm;
+
+static int failures = 0;
+
+#define CHECK(cond)                                                     \
+    do {                                                                \
+        if (!(cond)) {                                                  \
+            std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                 \
+        }                                                               \
+    } while (0)
+
+int main() {
+    SysmemSpec s;
+    CHECK(parse_sysmem("-", s) && s.mib == 64 && s.step == 16 && s.hold == 10);
+    CHECK(parse_sysmem("mib=512,step=64,hold=300", s) && s.mib == 512 && s.step == 64 && s.hold == 300);
+    CHECK(parse_sysmem("hold=0", s) && s.hold == 0 && s.mib == 64 && s.gpu == 0);
+    CHECK(parse_sysmem("gpu=1,mib=32", s) && s.gpu == 1 && s.mib == 32);
+    // Refused, and the settings stay as they were.
+    s = SysmemSpec{ 128, 32, 5 };
+    for (const char * bad : { "mib=513", "mib=15", "mib=0", "step=8", "step=65", "hold=301", "mib", "mib=", "=64", "gib=1",
+                              "mib=64,", ",mib=64", "mib=-64", "mib=6 4", "mib=0x40", "mib=99999", "mib=64;hold=1", "all", "gpu=2", "gpu=",
+                              "mib=1536", "limit=1", "limit=1,mib=1024", "limit=0", "stop" }) {
+        if (parse_sysmem(bad, s)) {
+            std::fprintf(stderr, "accepted: %s\n", bad);
+            ++failures;
+        }
+    }
+    CHECK(s.mib == 128 && s.step == 32 && s.hold == 5);
+
+    // Without the system's free swap there is no warning before a freeze: a small cap.
+    const SysmemReading start{ 60, 1000, 10395 }, blind{ 60, 1000, -1 };
+    s = SysmemSpec{ 512, 64, 0 };
+    CHECK(sysmem_cap(s, start) == 512);
+    CHECK(sysmem_cap(s, blind) == kSysmemBlindCap);
+    s.mib = 32;
+    CHECK(sysmem_cap(s, blind) == 32);
+
+    // Goes on while neither the app's pool nor the swap moves much.
+    CHECK(sysmem_stop(start, start, 0).empty());
+    CHECK(sysmem_stop(start, { 58, 900, 10395 }, 16).empty());
+    CHECK(sysmem_stop(start, { 60, 1000, 10395 - 128 }, 256).empty());
+    CHECK(sysmem_stop(start, { 60, 1000, 10500 }, 256).empty());  // the system gave swap back
+    CHECK(sysmem_stop(blind, blind, 64).empty());
+    // Charged to the app.
+    CHECK(!sysmem_stop(start, { 44, 1000, 10395 }, 16).empty());
+    CHECK(sysmem_stop(start, { 44, 1000, 10395 }, 16).find("own flexible pool") != std::string::npos);
+    // The system swaps, or stops saying.
+    CHECK(sysmem_stop(start, { 60, 1000, 10395 - 129 }, 256).find("swapping") != std::string::npos);
+    CHECK(!sysmem_stop(start, { 60, 1000, -1 }, 256).empty());
+
+    // The request's steps, up to what is allowed.
+    CHECK(sysmem_next_step(SysmemSpec{ 64, 16, 0, 0 }, 64, 0) == 16 && sysmem_next_step(SysmemSpec{ 64, 16, 0, 0 }, 64, 48) == 16);
+    CHECK(sysmem_next_step(SysmemSpec{ 64, 16, 0, 0 }, 64, 64) == 0);
+    CHECK(sysmem_next_step(SysmemSpec{ 512, 64, 0, 0 }, kSysmemBlindCap, 64) == 0);
+    CHECK(sysmem_next_step(SysmemSpec{ 100, 64, 0, 0 }, 100, 64) == 0);  // no step past the request
+
+    // For the model: off unless env.txt gives a number, at most 512, and a wrong value is said and not used.
+    CHECK(system_setting(nullptr, nullptr).mib == 0 && system_setting(nullptr, nullptr).note.empty());
+    CHECK(system_setting("", "").mib == 0 && system_setting("", "").keep == kSystemKeepMib && system_setting("", "").note.empty());
+    CHECK(system_setting("0", nullptr).mib == 0 && system_setting("0", nullptr).note.empty());
+    CHECK(system_setting("128", nullptr).mib == 128 && system_setting("128", nullptr).keep == kSystemKeepMib);
+    CHECK(system_setting("512", "0").mib == 512 && system_setting("512", "0").keep == 0 && system_setting("512", "0").note.empty());
+    CHECK(system_setting("128", "99999").keep == 99999);
+    CHECK(system_setting("513", nullptr).mib == kSystemMibMax && !system_setting("513", nullptr).note.empty());
+    for (const char * bad : { "-1", "on", "128 ", " 128", "128MiB", "0x80", "1.5", "1000000" }) {
+        CHECK(system_setting(bad, nullptr).mib == 0 && !system_setting(bad, nullptr).note.empty());
+        CHECK(system_setting("128", bad).mib == 128 && system_setting("128", bad).keep == kSystemKeepMib);
+        CHECK(!system_setting("128", bad).note.empty());
+    }
+    // Pieces that fit there, as few as can be.
+    CHECK(system_piece_mib(0) == 0 && system_piece_mib(16) == 64 && system_piece_mib(128) == 128);
+    CHECK(system_piece_mib(256) == 256 && system_piece_mib(300) == 256 && system_piece_mib(512) == 256);
+    // While it serves only the swap counts: the app's own flexible pool is not looked at (its heap draws on it).
+    CHECK(sysmem_stop({ -1, -1, 10395 }, { -1, 700, 10395 }, 0).empty());
+    CHECK(!sysmem_stop({ -1, -1, 10395 }, { -1, 700, 10395 - 129 }, 0).empty());
+
+    if (failures == 0) {
+        std::puts("sysmem_test: ok");
+    }
+    return failures != 0;
+}

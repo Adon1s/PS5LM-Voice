@@ -122,6 +122,7 @@ struct Live {
     double pool_gib = 0;     // the title's direct memory
     double free_gib = 0;
     double heap_gib = 0;     // CPU heap, part of the pool
+    double system_gib = 0;   // PS5LM Voice: what the model has of the system's memory, beside the pool (sysmem.hpp)
 
     // Loading: how much of the model and its cache is on the GPU, 0..1, or -1.
     float load_progress = -1;

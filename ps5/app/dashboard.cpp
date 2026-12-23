@@ -3047,7 +3047,7 @@ void Dashboard::draw_console(gfx::DrawList & l) const {
         { "", "" },
         { "GPU busy", format("%.0f%%", 100.0 * live_.gpu_busy) },
         { "CPU use", format("%.0f%%", 100.0 * live_.cpu_use) },
-        { "Memory", format("%.1f", live_.pool_gib - live_.free_gib) + " of " + gb(live_.pool_gib) },
+        { "Memory", format("%.1f", live_.pool_gib - live_.free_gib + live_.system_gib) + " of " + gb(live_.pool_gib + live_.system_gib) },
         { "", "" },
     };
     for (const auto & d : live_.drives) {
@@ -3415,7 +3415,8 @@ float Dashboard::wake_line(gfx::DrawList & l, float x, float y, float size, Colo
 // the line above it says how much is used.
 void Dashboard::draw_memory(gfx::DrawList & l, float x, float y, float w) const {
     const ui::Fonts & f = fonts_;
-    const double pool = std::max(0.0, live_.pool_gib), free = std::clamp(live_.free_gib, 0.0, pool);
+    // PS5LM Voice: with what the model has of the system's memory, beside the pool (sysmem.hpp).
+    const double pool = std::max(0.0, live_.pool_gib + live_.system_gib), free = std::clamp(live_.free_gib, 0.0, pool);
     const double used = pool - free;
     const double scr = std::min(used, screen_.cost_gib), held = used - scr;
     put(l, f.regular, "Memory", x, y, 22, kInk2);
