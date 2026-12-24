@@ -74,4 +74,4 @@ jobs:
               "" "Install: unzip, copy the title folder to /data/homebrew. Check the zip against its .sha256 first." > "$notes"
           fi
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-            --title "PS5LM Voice $VERSION" --notes-file "$notes" dist/*
+            --title "PS5LM Voice ${VERSION%.0}" --notes-file "$notes" dist/*
