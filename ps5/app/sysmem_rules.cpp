@@ -88,6 +88,10 @@ int sysmem_cap(const SysmemSpec & spec, const SysmemReading & start) {
     return start.swap_free < 0 ? std::min(spec.mib, kSysmemBlindCap) : spec.mib;
 }
 
+double sysmem_total(int limit, bool no_more, double used) {
+    return no_more ? used : std::max((double) limit, used);
+}
+
 std::string sysmem_stop(const SysmemReading & start, const SysmemReading & now, int taken, double swap_limit) {
     char why[160];
     // Charged to the app after all: its own pools shrank by most of what was taken.

@@ -57,6 +57,7 @@ bool load_font(hui::gfx::Renderer & r, const std::string & path, hui::gfx::Font 
 float g_loading = -1;  // >= 0: draw the loading state at this progress
 bool  g_decision = false;  // d1 Omni 600M instead of Qwen 3.8
 double g_system_gib = 0;   // PS5LM Voice: what the model has of the system's memory
+double g_system_total_gib = 0;  // ... and with what it may still borrow
 bool  g_empty = false;     // nothing loaded
 std::string g_phase;       // the app still starting
 // PS5LM Lean: Home's other states.
@@ -159,9 +160,10 @@ ps5lm::Live sample(float seconds, bool generating) {
     L.cpu_ghz     = 3.5f;
     L.drives = { { "Internal storage", "/data/PS5LM/models", 8, 825 }, { "M.2 drive", "/mnt/ext0/PS5LM/models", 1520, 1863 }, { "USB drive", "/mnt/usb0/PS5LM/models", 455, 477 } };
     // PS5LM Lean: lean.12 on the console, screen on, Q2_K_XL ready (M, 2026-11-11).
-    L.pool_gib    = 12.1875;
+    L.pool_gib    = 12.2501;  // 12,544 MiB since lean.27; the console rounds 12.25 up, a PC down
     L.free_gib    = 0.69;
     L.system_gib  = g_system_gib;
+    L.system_total_gib = g_system_total_gib;
     L.heap_gib    = 0.88;
     L.cpus        = 13;
     L.uptime_s    = 754 + seconds;
@@ -945,17 +947,25 @@ int main(int argc, char ** argv) {
         step(15, nav(D::down), false);
     }
     step(30, press(A::confirm), false);
+    dash.set_system_next(512);  // as main.cpp does
+    step(2, {}, false);
     shot("15-settings-system-chosen");
+    dash.set_system_next(-1);
     dash.set_system_memory(512, false);
-    g_system_gib = 508.0 / 1024;
+    g_system_total_gib = 0.5;
+    g_system_gib = 166.0 / 1024;
     step(30, {}, false);
     shot("15-settings-system-on");
+    g_system_total_gib = g_system_gib;  // the system ran short: no more of it
+    step(30, {}, false);
+    shot("15-settings-system-short");
     dash.set_system_memory(256, true);
     g_system_gib = 116.0 / 1024;
+    g_system_total_gib = 0.25;
     step(30, {}, false);
     shot("15-settings-system-env");
     dash.set_system_memory(0, false);
-    g_system_gib = 0;
+    g_system_gib = g_system_total_gib = 0;
     dash.set_settings(settings);
     step(20, press(A::back), false);
     step(20, nav(D::down), false);
@@ -1177,6 +1187,16 @@ int main(int argc, char ** argv) {
     shot("49-chat-decision");
     g_decision = false;
     g_decision_self = false;
+    // PS5LM Voice: Home's memory total: 512 MB chosen and not loaded yet, then loaded with it.
+    dash.set_system_next(512);
+    step(40, {}, false);
+    shot("50-home-memory-next-load");
+    dash.set_system_next(-1);
+    g_system_total_gib = 0.5;
+    g_system_gib = 166.0 / 1024;
+    step(40, {}, false);
+    shot("51-home-memory-borrowed");
+    g_system_gib = g_system_total_gib = 0;
     voice_shots();
     return ok ? 0 : 1;
 }

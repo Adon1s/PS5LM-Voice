@@ -264,6 +264,17 @@ void StatsCollector::start(int port) {
     std::thread([this] { run(); }).detach();
 }
 
+MemoryNow memory_now(const Live & live) {
+    MemoryNow m;
+    const double pool = std::max(0.0, live.pool_gib), free = std::clamp(live.free_gib, 0.0, pool);
+    m.borrowed   = std::max(0.0, live.system_gib);
+    m.may_borrow = std::max(m.borrowed, live.system_total_gib);
+    m.total      = pool + m.may_borrow;
+    m.used       = pool - free + m.borrowed;
+    m.free       = m.total - m.used;
+    return m;
+}
+
 Live StatsCollector::snapshot() {
     std::lock_guard<std::mutex> lock(mutex_);
     return live_;
@@ -399,7 +410,7 @@ void StatsCollector::run() {
             slots = http_get(port_, "/slots", kLlamaPollTimeoutS);
         }
 
-        double pool = 0, free = 0, heap = 0, system = 0;
+        double pool = 0, free = 0, heap = 0, system = 0, system_total = 0;
 #ifdef __PROSPERO__
         const int64_t pool_bytes = sceKernelGetDirectMemorySize();
         int64_t       at = 0;
@@ -411,6 +422,7 @@ void StatsCollector::run() {
         free = avail / kGiB;
         heap = ps5lm::heap_cheap().mapped / kGiB;
         system = ps5lm::system_memory_used_mib() / 1024;
+        system_total = ps5lm::system_memory_total_mib() / 1024;
 #endif
 
         float soc_t = -1000, cpu_t = -1000, watts = 0, ghz = 0;
@@ -500,6 +512,7 @@ void StatsCollector::run() {
         live_.free_gib = free;
         live_.heap_gib = heap;
         live_.system_gib = system;
+        live_.system_total_gib = system_total;
         live_.cpu_use  = (float) std::min(1.0, (cpu - last_cpu) / (dt * live_.cpus));
         if (live_.state == ServerState::loading && load_base_ >= 0 && live_.model_gib + live_.kv_gib > 0) {
             const double added = (pool - free + system) - load_base_;

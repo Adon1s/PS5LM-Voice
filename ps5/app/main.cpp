@@ -2002,6 +2002,7 @@ int main(int, char **) {
                 const int next = ps5lm::system_memory_allows((int) models.settings.system_mib);
                 models.budget_gib += (next - planned_system_mib) / 1024.0;
                 planned_system_mib = next;
+                dash.set_system_next(next == ps5lm::system_memory_limit_mib() ? -1 : next);
             }
             if (was.ctx_cap != models.settings.ctx_cap || was.kv_type != models.settings.kv_type ||
                 was.disk_cache != models.settings.disk_cache || was.disk_cache_mib != models.settings.disk_cache_mib || lent) {

@@ -7,6 +7,7 @@
 
 #undef NDEBUG
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 
 using namespace ps5lm;
@@ -472,6 +473,45 @@ void empty_library() {
     assert(tv.last() == R::suggested_download && tv.asked.back().file != 1);
 }
 
+// Home's memory total: with what the model may borrow, and a note while a change in Settings waits for a load.
+void memory_total() {
+    const auto near = [](double a, double b) { return std::fabs(a - b) < 1e-6; };
+    Tv tv;
+    Live & l = tv.live;
+    l.pool_gib = 12.25;
+    l.free_gib = 0.75;
+    // Off, and before the console was asked.
+    assert(near(memory_now(l).total, 12.25) && near(memory_now(l).used, 11.5) && near(memory_now(l).free, 0.75));
+    assert(memory_now(Live{}).total == 0 && memory_now(Live{}).free == 0);
+    // 512 chosen: the total stays, and says what the next load gets.
+    tv.dash.set_system_next(512);
+    tv.frame();
+    assert(near(memory_now(l).total, 12.25));
+    assert(tv.dash.memory_note(true) == "12.8 GB after the next load" && tv.dash.memory_note(false) == "Next load: 12.8 GB");
+    // Taken back before a load.
+    tv.dash.set_system_next(-1);
+    assert(tv.dash.memory_note(true).empty());
+    // Loaded with it: what is not borrowed yet is free, and borrowing some of it moves nothing but that.
+    l.system_total_gib = 0.5;
+    tv.frame();
+    assert(near(memory_now(l).total, 12.75) && near(memory_now(l).used, 11.5) && near(memory_now(l).free, 1.25));
+    assert(tv.dash.memory_note(true).empty());
+    l.system_gib = 0.25;
+    tv.frame();
+    assert(near(memory_now(l).total, 12.75) && near(memory_now(l).used, 11.75) && near(memory_now(l).free, 1.0));
+    // Off again, not loaded yet.
+    tv.dash.set_system_next(0);
+    assert(tv.dash.memory_note(false) != "" && tv.dash.memory_note(false) != "Next load: 12.8 GB");
+    tv.dash.set_system_next(-1);
+    // The system runs short: the total is down to what the model has.
+    l.system_total_gib = 0.25;
+    tv.frame();
+    assert(near(memory_now(l).total, 12.5) && near(memory_now(l).free, 0.75));
+    // A next load that gets the same is no news.
+    tv.dash.set_system_next(256);
+    assert(tv.dash.memory_note(true).empty() && tv.dash.memory_note(false).empty());
+}
+
 }  // namespace
 
 int main() {
@@ -493,6 +533,7 @@ int main() {
     offer();
     offer_waits_its_turn();
     empty_library();
+    memory_total();
     std::puts("dashboard_test: ok");
     return 0;
 }

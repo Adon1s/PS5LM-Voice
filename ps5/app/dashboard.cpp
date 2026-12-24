@@ -3236,6 +3236,7 @@ void Dashboard::draw_console(gfx::DrawList & l) const {
             soc_hi = std::max(soc_hi, t);
         }
     }
+    const MemoryNow memory = memory_now(live_);  // PS5LM Voice: as on Home
     std::vector<std::pair<std::string, std::string>> rows = {
         { "SoC", deg(live_.soc_temp) },
         { "CPU", deg(live_.cpu_temp) },
@@ -3248,7 +3249,7 @@ void Dashboard::draw_console(gfx::DrawList & l) const {
         { "", "" },
         { "GPU busy", format("%.0f%%", 100.0 * live_.gpu_busy) },
         { "CPU use", format("%.0f%%", 100.0 * live_.cpu_use) },
-        { "Memory", format("%.1f", live_.pool_gib - live_.free_gib + live_.system_gib) + " of " + gb(live_.pool_gib + live_.system_gib) },
+        { "Memory", format("%.1f", memory.used) + " of " + gb(memory.total) },
         { "", "" },
     };
     for (const auto & d : live_.drives) {
@@ -4133,17 +4134,30 @@ float Dashboard::wake_line(gfx::DrawList & l, float x, float y, float size, Colo
     return w;
 }
 
+// PS5LM Voice: the total counts what the model may borrow of the system's memory (memory_now). A change in Settings
+// is not in it before a model loads: until then a note says what it will be.
+std::string Dashboard::memory_note(bool wide) const {
+    if (system_next_mib_ < 0) {
+        return {};
+    }
+    const std::string next = gb(live_.pool_gib + system_next_mib_ / 1024.0);
+    if (next == gb(memory_now(live_).total)) {
+        return {};
+    }
+    return wide ? next + " after the next load" : "Next load: " + next;
+}
+
 // One bar: what the model (and the app) holds, the screen's share in blue,
 // and what is free, with a key under it. Narrow, the key leaves out the model:
 // the line above it says how much is used.
 void Dashboard::draw_memory(gfx::DrawList & l, float x, float y, float w) const {
     const ui::Fonts & f = fonts_;
-    // PS5LM Voice: with what the model has of the system's memory, beside the pool (sysmem.hpp).
-    const double pool = std::max(0.0, live_.pool_gib + live_.system_gib), free = std::clamp(live_.free_gib, 0.0, pool);
-    const double used = pool - free;
+    const MemoryNow now = memory_now(live_);
+    const double pool = now.total, free = now.free, used = now.used;
     const double scr = std::min(used, screen_.cost_gib), held = used - scr;
-    const double lent = std::clamp(live_.system_gib, 0.0, held);  // PS5LM Voice: the model's, from the system's memory
-    put(l, f.regular, "Memory", x, y, 22, kInk2);
+    const double lent = std::min(now.borrowed, held);  // PS5LM Voice: the model's, from the system's memory
+    const float label = put(l, f.regular, "Memory", x, y, 22, kInk2);
+    put(l, f.regular, memory_note(w >= 600), x + label + 20, y, 20, kInk3);
     put(l, f.regular, format("%.1f", used) + " of " + gb(pool), x + w, y, 22, kInk, gfx::Align::right);
     const float by = y + 16, bh = 6;
     l.rounded_rect({ x, by, w, bh }, 3, kHair);
@@ -4171,9 +4185,11 @@ void Dashboard::draw_memory(gfx::DrawList & l, float x, float y, float w) const 
     if (w >= 600 && held >= 0.05) {
         key(kInk.with_alpha(0.8f), (live_.model_label.empty() ? "App " : "Model ") + gb(held - lent), kInk2);
     }
-    if (system_now_mib_ > 0 && w >= 600) {
-        key(kInk.with_alpha(0.4f), format("Borrowed %.0f", lent * 1024.0) + format(" of %.0f MB", (double) system_now_mib_),
-            kInk2);
+    if (now.may_borrow > 0 && w >= 600) {
+        // Without a limit once the system runs short: what it has is all it gets.
+        const bool more = now.may_borrow - now.borrowed > 0.5 / 1024;
+        key(kInk.with_alpha(0.4f), format("Borrowed %.0f", lent * 1024.0) +
+                                       (more ? format(" of %.0f MB", now.may_borrow * 1024.0) : std::string(" MB")), kInk2);
     }
     key(kBlue, "Screen " + format("%.0f MB", std::round(screen_.cost_gib * 1024.0 / 10.0) * 10.0), kInk);
     key(kHair, "Free " + gb(free), kInk2);
@@ -4287,7 +4303,7 @@ void Dashboard::draw_screen_question(gfx::DrawList & l) const {
                  " in one piece: for a model that needs all of it. About 20 seconds.", kInk2);
     } else {
         put(l, f.semibold, "Turn the screen off?", r.x + 56, r.y + 86, 34, kInk);
-        para("The screen holds " + screen_mb() + " of this PS5's " + gb(live_.pool_gib) +
+        para("The screen holds " + screen_mb() + " of this PS5's " + gb(memory_now(live_).total) +
                  ". With it off, the model gets that memory.", kInk2);
     }
     para("The TV shows the PS5LM Voice picture. The server keeps answering " + where + ".", kInk2);

@@ -233,6 +233,10 @@ double system_memory_used_mib() {
     return radv_ps5_system_memory_used() / kMiB;
 }
 
+double system_memory_total_mib() {
+    return sysmem_total(g_limit_mib, g_no_more, system_memory_used_mib());
+}
+
 std::string system_memory_line() {
     if (g_limit_mib == 0) {
         return {};

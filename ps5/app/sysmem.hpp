@@ -48,6 +48,7 @@ std::string system_memory_watch();
 int         system_memory_limit_mib();  // what the model may use, 0 when off; it stays when no more is taken
 int         system_memory_allows(int mib);  // what a start asking for that much would give now, for the plans
 double      system_memory_used_mib();
+double      system_memory_total_mib();  // what it adds to the app's own memory now: the limit, or sysmem_total()'s less
 std::string system_memory_line();       // for the memory line in app.log; empty when off
 
 // ---- the test ---------------------------------------------------------------------------------------------------------
@@ -78,6 +79,9 @@ int sysmem_next_step(const SysmemSpec & spec, int cap, int taken);
 
 // How much of the request is allowed, given the first reading.
 int sysmem_cap(const SysmemSpec & spec, const SysmemReading & start);
+
+// What the model has or may still take, in MiB: the limit, and only what it has once no more is taken.
+double sysmem_total(int limit, bool no_more, double used);
 
 // Why to stop after `taken` MiB, or empty to go on.
 std::string sysmem_stop(const SysmemReading & start, const SysmemReading & now, int taken,

@@ -83,6 +83,9 @@ int main() {
     CHECK(system_setting("0", nullptr, 512).mib == 0 && system_setting("0", nullptr, 512).from == "env.txt");
     CHECK(system_setting("on", nullptr, 512).mib == 0 && !system_setting("on", nullptr, 512).note.empty());
     CHECK(system_setting(nullptr, "0", 128).mib == 128 && system_setting(nullptr, "0", 128).keep == 0);
+    // The memory total: all it may borrow, borrowed yet or not; only what it has once the system runs short.
+    CHECK(sysmem_total(0, false, 0) == 0 && sysmem_total(512, false, 0) == 512 && sysmem_total(512, false, 402) == 512);
+    CHECK(sysmem_total(512, true, 402) == 402 && sysmem_total(512, true, 0) == 0);
     // Pieces that fit there, as few as can be.
     CHECK(system_piece_mib(0) == 0 && system_piece_mib(16) == 64 && system_piece_mib(128) == 128);
     CHECK(system_piece_mib(256) == 256 && system_piece_mib(300) == 256 && system_piece_mib(512) == 256);

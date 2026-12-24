@@ -427,3 +427,11 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     1,116 / 1,147 MiB, as before.
   - Not tried on the console: the guide with internet (its own download), a model from a USB drive, Circle during the
     count with a real controller, the screen asleep during the wait, a console with `/data` closed.
+- 2026-12-24 (version `1.0.1`, branch `voice/1.0.1`): the memory total counts what the model may borrow. Before, it was
+  the app's pool and what was borrowed at that moment, so choosing 512 MB seemed to change nothing.
+  - `memory_now` (`stats.cpp`) is the one place it is counted, for Home, Settings, the Console page and the question
+    before the screen goes off. What is not borrowed yet is free. The planner's budget already counted it.
+  - A changed setting is not in the total before a load, since the running model cannot use it: "12.8 GB after the next
+    load" in Settings, "Next load: 12.8 GB" on Home.
+  - Once the system runs short, the limit is what the model has (`sysmem_total`), and the total goes down with it.
+  - Host tests: `dashboard_test.cpp` and `sysmem_test.cpp`. Not tried on the console yet.

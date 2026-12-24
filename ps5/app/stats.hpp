@@ -124,6 +124,7 @@ struct Live {
     double free_gib = 0;
     double heap_gib = 0;     // CPU heap, part of the pool
     double system_gib = 0;   // PS5LM Voice: what the model has of the system's memory, beside the pool (sysmem.hpp)
+    double system_total_gib = 0;  // ... and with what it may still borrow (system_memory_total_mib)
 
     // Loading: how much of the model and its cache is on the GPU, 0..1, or -1.
     float load_progress = -1;
@@ -140,6 +141,15 @@ struct Live {
     std::vector<Exchange> activity;  // the latest requests, oldest first
     uint64_t served = 0;             // requests answered without an error
 };
+
+// PS5LM Voice: the memory as the screen counts it, GiB: the app's own pool and what the model may borrow of the
+// system's. What is not borrowed yet is free; what the system no longer gives is not counted.
+struct MemoryNow {
+    double total = 0, used = 0, free = 0;
+    double borrowed = 0;    // in used
+    double may_borrow = 0;  // in total: borrowed, and what is still to be had
+};
+MemoryNow memory_now(const Live & live);
 
 // The sampling thread. Fill the static parts (model, address) with set_*;
 // snapshot() copies everything for the frame.

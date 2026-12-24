@@ -81,6 +81,9 @@ class Dashboard {
         system_now_mib_ = mib;
         system_from_env_ = from_env;
     }
+    // PS5LM Voice: what the next load may borrow, MiB, once Settings changed it; -1 while it is what this start may.
+    void set_system_next(int mib) { system_next_mib_ = mib; }
+    std::string memory_note(bool wide) const;  // "12.8 GB after the next load", or empty when that changes nothing
     const Settings & settings() const { return settings_; }
     void set_logs(std::vector<std::string> app, std::vector<std::string> llama);
     bool wants_logs() const;  // the logs are on screen: keep them fresh
@@ -312,6 +315,7 @@ class Dashboard {
     int   picker_cursor_ = 0;
     bool  full_storage_ = true;     // /data is open to the app
     int   system_now_mib_ = 0;      // PS5LM Voice: set_system_memory()
+    int   system_next_mib_ = -1;    // PS5LM Voice: set_system_next()
     bool  system_from_env_ = false;
     double app_storage_gib_ = 16;
     bool  storage_dialog_ = false;  // full storage is closed: use the app's own, or how to open it
