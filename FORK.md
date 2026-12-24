@@ -418,4 +418,12 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     `dashboard_test.cpp`, which presses the dashboard's buttons (`scripts/test-dashboard.sh`, in the title check).
   - Test switch: `PS5LM_FIRST_START_TEST=1` in `/data/PS5LM/env.txt` starts the app in
     `/data/PS5LM/first-start-test`, as on a new console (`docs/CONSOLE.md`).
-  - Not tried on the console yet.
+  - Checked on the console, firmware 12.40 (2026-12-23). Push-to-talk with a real controller (build `b916909`): 3.7 s of
+    speech written down in 1.4 s and sent 3 s later. The guide (build `92b721a`, in the test folder, the console
+    offline): it came up by itself, said within a second that there is no internet, waited while a 0.5 GB model was
+    copied over FTP for 40 s, went on when all of it was there, loaded it, showed the welcome until the first message, and
+    the next start loaded the model by itself. A 9B cut off after 40 MB showed as being copied and was not taken. A
+    console in use never saw the guide, and its settings and `app-args.txt` were unchanged after the test. Free when ready
+    1,116 / 1,147 MiB, as before.
+  - Not tried on the console: the guide with internet (its own download), a model from a USB drive, Circle during the
+    count with a real controller, the screen asleep during the wait, a console with `/data` closed.
