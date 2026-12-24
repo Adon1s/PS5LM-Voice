@@ -69,6 +69,7 @@ bool  g_photo_run = false;    // the PC's photo run holds the model
 bool  g_decision_self = false;  // a decision model, and a message this PS5 sent it
 bool  g_text_model = false;     // PS5LM Voice: Qwen 3.8 as Suggested has it, without its image encoder
 bool  g_first = false;          // PS5LM Voice: a first start: no models, one internal drive and a USB drive
+double g_first_part = 0;       // ... with this share of Qwen 3.5 0.8B copied from a PC
 bool  g_first_here = false;     // ... with the model the guide got
 double g_first_free = 412;     // ... GiB free on the internal one
 ps5lm::ChatView g_chat;       // the conversation and the microphone, as the engine would give them
@@ -304,6 +305,13 @@ ps5lm::Live sample(float seconds, bool generating) {
         L.models.resize(g_first_here ? 4 : 0);  // the fourth is Qwen 3.8 27B
         for (auto & m : L.models) {
             m.current = false;
+        }
+        if (g_first_part > 0) {
+            ps5lm::ModelRow part;
+            part.file = "/data/PS5LM/models/Qwen3.5-0.8B-Q4_K_M.gguf";
+            part.whole_gib = 532517120 / 1073741824.0;
+            part.size_gib = g_first_part * part.whole_gib;
+            L.models.push_back(part);
         }
         L.model_file.clear();
         L.activity.clear();
@@ -638,6 +646,13 @@ int main(int argc, char ** argv) {
         dash.set_market(gm);
         run(20, {}, false, 0);
         shot("60-guide-pick-offline");
+        g_first_part = 0.45;  // the third, on its way from a PC
+        run(20, nav(D::right), false, 0);
+        run(20, nav(D::right), false, 0);
+        shot("60-guide-pick-offline-copying");
+        g_first_part = 0;
+        run(20, nav(D::left), false, 0);
+        run(20, nav(D::left), false, 0);
         gm.online = 1;
         dash.set_market(gm);
         run(20, {}, false, 0);

@@ -117,6 +117,23 @@ int main() {
         assert(c.unloaded_bytes == 0);
     }
 
+    // How long the whole file must be, from its tensors (here f32, one value each: 4 bytes at 3000), so half a copy
+    // is told from a model. A list with a type unknown here says nothing.
+    {
+        Gguf g;
+        g.kv("general.architecture", "llama").kv("llama.block_count", 2u).tensor("blk.0.a.weight", 0).tensor("blk.1.a.weight", 3000);
+        const std::string head = g.bytes();
+        const uint64_t    data = (head.size() + 31) / 32 * 32;
+        const auto info = [&](uint64_t file) { return ps5lm::read_model_header("m.gguf", head, file); };
+        assert(info(data + 3004).whole_bytes == data + 3004 && !info(data + 3004).cut_short);
+        assert(!info(data + 3020).cut_short);  // padding after the last tensor is fine
+        assert(info(data + 3003).cut_short && info(data + 100).cut_short && info(head.size()).cut_short);
+        std::string odd = head;
+        odd[odd.size() - 12] = 99;  // the last tensor's type
+        assert(ps5lm::read_model_header("m.gguf", odd, data).whole_bytes == 0);
+        assert(!ps5lm::read_model_header("m.gguf", odd, data).cut_short);
+    }
+
     // A projector pairs by its header when its name does not ("mmproj-F16.gguf",
     // as Unsloth names every one), the larger of two matches wins, another
     // model's projector never pairs, and the name rule still comes first.

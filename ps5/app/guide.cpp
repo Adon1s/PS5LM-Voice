@@ -128,9 +128,19 @@ void Guide::start() {
     to(GuideStep::pick);
 }
 
+// This model, which is on the console: on to the microphone.
+void Guide::choose(int pick, const World & w) {
+    cursor_ = pick;
+    refusal_.clear();
+    note_.model = kGuidePicks[pick].name;
+    note_.dir = folder(w);
+    to(GuideStep::mic);
+}
+
 void Guide::to(GuideStep step) {
     note_.step = step;
     gone_ = 0;
+    here_ = -1;
 }
 
 void Guide::finish(bool offer) {
@@ -187,16 +197,25 @@ bool Guide::has_room(int pick, const World & w) const {
     return !d || d->total <= 0 || d->free >= room_needed(pick, w);  // unknown: the download says so if it does not fit
 }
 
-const ModelRow * Guide::row(int pick, const World & w) const {
+// By its name, or by its exact size: a browser may have saved it under another
+// name. All of it (`whole`), or a copy that is still growing.
+const ModelRow * Guide::find(int pick, const World & w, bool whole) const {
     const std::string file = file_of(pick);
+    const Suggestion * s = suggestion_of(pick);
     const ModelRow * found = nullptr;
     for (const auto & m : w.models) {
-        if (!file.empty() && name_in(m.file) == file && (!found || m.current || m.file == note_.dir + "/" + file)) {
+        const double bytes = m.size_gib * 1073741824.0;
+        const bool same = !file.empty() && (name_in(m.file) == file || (uint64_t) (bytes + 0.5) == s->model.bytes);
+        const bool all = m.whole_gib <= 0 && m.size_gib > 0;  // a header not there yet gives no size at all: neither
+        if (same && (whole ? all : m.whole_gib > 0) && (!found || m.current || m.file == note_.dir + "/" + file)) {
             found = &m;
         }
     }
     return found;
 }
+
+const ModelRow * Guide::row(int pick, const World & w) const { return find(pick, w, true); }
+const ModelRow * Guide::arriving(int pick, const World & w) const { return row(pick, w) ? nullptr : find(pick, w, false); }
 
 const Download * Guide::download(int pick, const World & w) const {
     const Suggestion * s = suggestion_of(pick);
@@ -258,7 +277,7 @@ Guide::Act Guide::press(Button b, const World & w) {
         case GuideStep::pick: {
             if (turn != 0) {
                 for (int i = cursor_ + turn; i >= 0 && i < kGuidePickCount; i += turn) {
-                    if (can(i, w)) {
+                    if (can(i, w) || w.online == 0) {  // no internet: any of them can come from a PC
                         cursor_ = i;
                         moved_ = true;
                         return { Act::moved };
@@ -379,6 +398,16 @@ Guide::Act Guide::update(const World & w, float dt) {
         gone_ += dt;
     }
     const bool lost = gone_ > (d ? kUnseenSeconds : kGoneSeconds);
+    // Chosen before the answer was in that there is no internet, and nothing came: back, to bring it from a PC.
+    if (covers() && note_.step != GuideStep::pick && w.online == 0 && !m && d && d->done == 0 &&
+        (d->state == DownloadState::retrying || d->state == DownloadState::failed)) {
+        const int index = (int) (d - w.downloads.data());
+        note_.model.clear();
+        cursor_ = std::max(0, p);
+        moved_ = true;
+        to(GuideStep::pick);
+        return { Act::forget, index };
+    }
 
     switch (note_.step) {
         case GuideStep::none:
@@ -392,8 +421,23 @@ Guide::Act Guide::update(const World & w, float dt) {
                 asked_online_ = true;
                 return { Act::online };
             }
-            if (!moved_ || !can(cursor_, w)) {
+            if (!moved_ || (!can(cursor_, w) && w.online != 0)) {
                 first_possible(w);
+            }
+            // No internet, and one of the three came in from a PC, all of it: on with that one, whichever was chosen here.
+            if (waits_for_file(w)) {
+                int now = 0;
+                for (int i = 0; i < kGuidePickCount; ++i) {
+                    now |= row(i, w) ? 1 << i : 0;
+                }
+                const int came = here_ < 0 ? 0 : now & ~here_;
+                here_ = now;
+                for (int i = 0; i < kGuidePickCount; ++i) {
+                    if (came & 1 << i) {
+                        choose(i, w);
+                        return { Act::turned };
+                    }
+                }
             }
             return {};
         case GuideStep::mic:

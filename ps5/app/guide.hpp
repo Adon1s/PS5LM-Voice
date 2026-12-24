@@ -82,6 +82,7 @@ class Guide {
             download,  // get kSuggestions[index] into the folder `path`, in place of the stopped download `drop`
             resume,    // the download `index` of the queue, paused or failed, goes on
             online,    // find out whether huggingface.co answers
+            forget,    // the download `index` of the queue never got anything: there is no internet
             save,      // keep `settings`
             load,      // load the model file `path` (the app restarts)
         } kind = none;
@@ -125,7 +126,10 @@ class Guide {
     const Drive *      drive(const World & w) const;            // where a download would go, or null
     bool               has_room(int pick, const World & w) const;
     double             room_needed(int pick, const World & w) const;  // GiB free it takes, the queue and the spare included
-    const ModelRow *   row(int pick, const World & w) const;    // on this PS5 already, or null
+    const ModelRow *   row(int pick, const World & w) const;    // on this PS5 already, all of it, or null
+    const ModelRow *   arriving(int pick, const World & w) const;  // a copy of it that is not all there yet, or null
+    // No internet: a model comes from a PC, and the guide goes on when one of the three is all there.
+    bool               waits_for_file(const World & w) const { return note_.step == GuideStep::pick && w.online == 0; }
     const Download *   download(int pick, const World & w) const;  // in the queue, or null
     bool               can(int pick, const World & w) const;
     bool               stuck(const World & w) const;            // here, but this PS5 cannot load it as it is
@@ -139,6 +143,8 @@ class Guide {
     std::string folder(const World & w) const;
     bool elsewhere(const Download & d, const World & w) const;
     void first_possible(const World & w);
+    const ModelRow * find(int pick, const World & w, bool whole) const;
+    void choose(int pick, const World & w);
     void finish(bool offer);
 
     GuideNote   note_, told_;
@@ -146,6 +152,7 @@ class Guide {
     bool        restarting_ = false;  // a load was asked for: this process is about to end
     bool        moved_ = false;       // the user moved the cursor: it stays where it was put
     bool        asked_online_ = false;
+    int         here_ = -1;           // which of the three were here when this step began, a bit each, or -1
     bool        proved_ = false;      // the model ran, and was set to load at every start
     int         cursor_ = 0;
     float       gone_ = 0;            // seconds with neither the download nor the model there

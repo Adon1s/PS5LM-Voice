@@ -17,11 +17,13 @@ PS5LM's.
   Chat > Send when you let go of L2 turns it off.
 - **A guide on the first start**, on a console with no models: pick one of three, try
   the microphone while it downloads, say whether the screen may sleep. The model then
-  loads by itself. Square skips it; Settings > Startup runs it again. If you use the
+  loads by itself. On a PS5 without internet it says which file to get on a PC and
+  where to put it, and goes on when the file is there. Square skips it; Settings > Startup runs it again. If you use the
   app already, you will not see it.
 
 ### Changed
 - Home with no models offers to get one, and goes to the suggested ones.
+- A model file that is still being copied, or was cut short, is not offered for loading.
 
 ## [Unreleased]
 

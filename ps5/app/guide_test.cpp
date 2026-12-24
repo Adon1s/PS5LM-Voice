@@ -43,6 +43,7 @@ struct Console {
     void save(int suggestion, const std::string & dir, bool fits = true) {
         ModelRow m;
         m.file = dir + "/" + kSuggestions[suggestion].model.file;
+        m.size_gib = kSuggestions[suggestion].model.bytes / 1073741824.0;
         m.fits = fits;
         m.plan = fits ? "fits" : "needs 12.0 GiB";
         models.push_back(m);
@@ -202,7 +203,10 @@ void offline() {
     c.online = 0;
     c.guide.ready(c.world(), true);
     assert(c.update().kind == A::online);
-    assert(!c.guide.can(0, c.world()) && c.press(B::right).kind == A::refused);
+    // Any of them can come from a PC, so all three can be looked at; none can be downloaded.
+    assert(!c.guide.can(0, c.world()) && c.press(B::right).kind == A::moved && c.guide.cursor() == 1);
+    c.update();
+    assert(c.guide.cursor() == 1 && c.press(B::left).kind == A::moved);
     assert(c.press(B::cross).kind == A::online && c.guide.step() == GuideStep::pick);
     c.online = 1;
     assert(c.press(B::cross).kind == A::download);
@@ -218,6 +222,92 @@ void offline() {
     assert(here.press(B::cross).kind == A::turned && here.press(B::cross).kind == A::turned);
     const A load = here.update();
     assert(load.kind == A::load && load.path == here.models[0].file);
+}
+
+// No internet: a model copied over from a PC, and the guide goes on by itself once all of it is here.
+void from_a_pc() {
+    Console c;
+    c.online = 0;
+    c.guide.ready(c.world(), true);
+    c.update();
+    c.update();
+    assert(c.guide.waits_for_file(c.world()));
+    c.press(B::right);
+    // It grows; the card shows it, and nothing happens before the end.
+    const int small = guide_suggestion(2);
+    c.save(small, "/data/PS5LM/models", false);
+    ModelRow & m = c.models[0];
+    const double all = m.size_gib;
+    m.size_gib = 0;  // not even its header yet
+    c.update();
+    assert(!c.guide.row(2, c.world()) && !c.guide.arriving(2, c.world()) && c.guide.step() == GuideStep::pick);
+    m.whole_gib = all;
+    for (const double part : { 0.1, 0.5, 0.99 }) {
+        m.size_gib = all * part;
+        c.update();
+        assert(c.guide.arriving(2, c.world()) && !c.guide.row(2, c.world()) && c.guide.step() == GuideStep::pick);
+        assert(c.guide.cursor() == 1 && c.press(B::cross).kind == A::online);
+    }
+    m.size_gib = all;
+    m.whole_gib = 0;
+    m.fits = true;
+    assert(c.update().kind == A::turned && c.guide.step() == GuideStep::mic && c.guide.model_name() == "Qwen 3.5 0.8B");
+    c.press(B::cross);
+    c.press(B::cross);
+    const A load = c.update();
+    assert(load.kind == A::load && load.path == m.file);
+
+    // Saved by the browser under another name: its size says which one it is.
+    Console renamed;
+    renamed.online = 0;
+    renamed.guide.ready(renamed.world(), true);
+    renamed.update();
+    renamed.update();
+    renamed.save(small, "/mnt/usb0/PS5LM/models");
+    renamed.models[0].file = "/mnt/usb0/PS5LM/models/Qwen3.5-0.8B-Q4_K_M (1).gguf";
+    assert(renamed.update().kind == A::turned && renamed.guide.model_name() == "Qwen 3.5 0.8B");
+    // Some other model is not one of the three: the guide stays, and can be skipped.
+    Console other;
+    other.online = 0;
+    other.guide.ready(other.world(), true);
+    other.update();
+    other.update();
+    other.save(small, "/data/PS5LM/models");
+    other.models[0].file = "/data/PS5LM/models/Other.gguf";
+    other.models[0].size_gib = 3;
+    assert(other.update().kind == A::none && other.guide.step() == GuideStep::pick && other.press(B::square).kind == A::left);
+
+    // Copied while the app was closed, or there before the guide was opened from Settings: chosen, not taken.
+    Console there;
+    there.online = 0;
+    there.save(small, "/data/PS5LM/models");
+    there.guide.start();
+    there.update();
+    for (int i = 0; i < 100; ++i) {
+        assert(there.update().kind == A::none);
+    }
+    assert(there.guide.step() == GuideStep::pick && there.guide.cursor() == 2);
+    assert(there.press(B::cross).kind == A::turned && there.guide.step() == GuideStep::mic);
+
+    // Cross before the answer was in: the download gets nothing, and the guide comes back to the PC's way.
+    Console fast;
+    fast.online = -1;
+    fast.guide.ready(fast.world(), true);
+    fast.update();
+    const A get = fast.press(B::cross);
+    assert(get.kind == A::download);
+    fast.queue(get.index, get.path, DownloadState::retrying, 0);
+    assert(fast.update().kind == A::none);
+    fast.online = 0;
+    const A back = fast.update();
+    assert(back.kind == A::forget && back.index == 0 && fast.guide.waits_for_file(fast.world()));
+    // A download that was already coming is only a dropped connection: it goes on trying.
+    Console slow;
+    slow.guide.ready(slow.world(), true);
+    slow.press(B::cross);
+    slow.queue(0, "/data/PS5LM/models", DownloadState::retrying, 0.4);
+    slow.online = 0;
+    assert(slow.update().kind == A::none && slow.guide.step() == GuideStep::mic);
 }
 
 void restarts() {
@@ -431,6 +521,7 @@ int main() {
     who_sees_it();
     no_room();
     offline();
+    from_a_pc();
     restarts();
     trouble_on_the_way();
     pulled_out_drive();

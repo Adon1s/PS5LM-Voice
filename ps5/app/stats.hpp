@@ -57,6 +57,7 @@ struct ModelRow {
     double      size_gib = 0;
     bool        fits     = false;
     bool        current  = false;
+    double      whole_gib = 0;  // PS5LM Voice: above 0, the file is not all there (a copy under way, or cut short): its full size
     std::string drive;  // the Drive's name it is on; every drive loads alike
     // PS5LM Lean: a model that does not fit: the least it needs (4k context,
     // the smallest cache), and whether it fits once the screen's memory is free.

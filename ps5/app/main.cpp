@@ -808,6 +808,18 @@ struct Models {
                 rows.push_back(row);
                 continue;
             }
+            if (m.cut_short) {
+                // PS5LM Voice: loading it would only fail, minutes later.
+                char text[96];
+                std::snprintf(text, sizeof(text), "not all there: %.1f of %.1f GiB. Still being copied, or cut short",
+                              m.file_bytes / 1073741824.0, m.whole_bytes / 1073741824.0);
+                row.arch = m.arch;
+                row.plan = text;
+                row.size_gib = m.file_bytes / 1073741824.0;
+                row.whole_gib = m.whole_bytes / 1073741824.0;
+                rows.push_back(row);
+                continue;
+            }
             const Plan p = plan_model(m, budget_gib, settings.ctx_cap, kv, kPromptUbatchAuto,
                                       settings.disk_cache.c_str(), settings.disk_cache_mib, prompt_cache_dir().c_str());
             const Preset * pre = find_preset(m);
@@ -1524,6 +1536,7 @@ int main(int, char **) {
     const bool ask_storage = app_storage() && storage_choice().empty() && !dash.guiding();
     dash.set_storage(!app_storage(), app_storage_size() / 1073741824.0, ask_storage);
     bool      scratch_warned = false;
+    std::string files_seen;  // PS5LM Voice: the model files and their sizes, while the guide waits for one
     // Downloads left queued or running carry on, on their own page.
     unlink(data_path("download.txt").c_str());  // the queue file replaced this one (v0.7.0)
     market.load_queue();
@@ -1752,6 +1765,19 @@ int main(int, char **) {
             dash.set_logs(tail_lines(g_files.log), tail_lines(g_files.llama_log));
         }
 
+        // PS5LM Voice: the guide on a console without internet waits for a model copied from a PC, over FTP or on a USB
+        // drive: a look at the model folders every two seconds, and the library read again when a file came or grew.
+        if (dash.wants_files() && n % 120 == 60 && models.scan_state == 0) {
+            std::string now_there;
+            for (const auto & path : find_models(model_dirs())) {
+                struct stat st = {};
+                now_there += path + " " + std::to_string(stat(path.c_str(), &st) == 0 ? (long long) st.st_size : -1) + "\n";
+            }
+            if (now_there != files_seen) {
+                files_seen = std::move(now_there);
+                models.rescan(stats, false);
+            }
+        }
         // A settings rescan in the background: say so until it lands.
         if (models.poll_rescan(stats) && models.scan_shown) {
             char text[96];

@@ -42,7 +42,8 @@ your models and settings carry over. Run one of the two at a time.
 ## What it adds
 
 - **A guide on the first start.** It gets you from an empty console to talking: pick one of three models, try the
-  microphone while it downloads, and the model loads by itself.
+  microphone while it downloads, and the model loads by itself. If your PS5 is offline, it says which file to get on a
+  PC and where to put it, and goes on when the file is there.
 - **Voice chat on the TV.** Hold L2, talk, let go. Your words show on the screen and are sent three seconds later,
   time enough to stop them with Circle. Speech-to-text runs on the console with
   [whisper.cpp](https://github.com/ggml-org/whisper.cpp): a 12-second sentence came back word for word in 1.7 s,
@@ -92,6 +93,10 @@ For voice: a DualSense, for its built-in microphone. The speech model comes with
 
 Rather do it yourself? Skip the guide with Square, and get a model from **Models > Suggested** or copy a `.gguf` to
 `/data/PS5LM/models`. The guide stays in Settings > Startup.
+
+**Your PS5 can stay offline.** Talking to the model needs no internet, and the model can come from a PC over FTP or on a
+USB drive. The only website the app itself contacts is huggingface.co, for models. If you do let the PS5 online to
+download one there, keep Sony's servers and updates blocked, as you would for anything else on a jailbroken console.
 
 To update, copy the new `PPSA99590` folder over the old one. Settings, models and downloads stay in `/data/PS5LM`.
 

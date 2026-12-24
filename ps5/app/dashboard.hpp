@@ -94,6 +94,7 @@ class Dashboard {
     void restore_guide(const GuideNote & note) { guide_.restore(note); }
     void begin_guide(bool first);
     bool guiding() const { return guide_.covers(); }
+    bool wants_files() const { return guide_.waits_for_file(guide_world()); }  // a model copied from a PC may come any time
     bool take_guide_note(std::string * text) { return guide_.take_note(text); }
     // The guide's download was refused (no room, most often): back to the choice, with the reason.
     void refuse_guide(const std::string & why) { guide_.refuse(why); }

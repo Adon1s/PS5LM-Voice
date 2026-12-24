@@ -32,6 +32,7 @@ struct Tv {
         ModelRow m;
         m.file = live.model_file;
         m.label = live.model_label;
+        m.size_gib = kSuggestions[0].model.bytes / 1073741824.0;
         m.fits = m.current = true;
         live.models.push_back(m);
         run(0.1f);
@@ -321,6 +322,7 @@ void guide() {
     ModelRow m;
     m.file = "/data/PS5LM/models/" + std::string(kSuggestions[0].model.file);
     m.label = "Qwen3.8-27B-UD-Q2_K_XL";
+    m.size_gib = kSuggestions[0].model.bytes / 1073741824.0;
     m.fits = true;
     tv.live.models.push_back(m);
     tv.dash.set_live(tv.live);
@@ -359,6 +361,31 @@ void guide_take_stays_in_the_guide() {
     tv.press(Action::jump_next);
     tv.run(5);
     assert(tv.count(R::ask) == 0);
+}
+
+// No internet, through the real dashboard: a file from a PC takes the guide on, but not in the middle of a take.
+void guide_offline() {
+    Tv tv;
+    const std::vector<ModelRow> models = tv.live.models;
+    tv.live.models.clear();
+    tv.live.model_label.clear();
+    tv.live.model_file.clear();
+    tv.live.state = ServerState::no_model;
+    tv.market.online = 0;
+    tv.frame();
+    tv.dash.begin_guide(true);
+    tv.run(0.2f);
+    assert(tv.dash.wants_files() && tv.count(R::check_online) == 1);
+    tv.press(Action::confirm);
+    assert(tv.count(R::check_online) == 2 && tv.count(R::suggested_download) == 0);
+    tv.live.models = models;
+    tv.live.models[0].current = false;
+    tv.run(0.1f);
+    assert(tv.dash.guiding() && !tv.dash.wants_files());
+    tv.press(Action::confirm);
+    tv.press(Action::confirm);
+    tv.run(0.1f);
+    assert(tv.count(R::load) == 1);
 }
 
 // Skipped while the words are still being written down: they are not for the model. The next take is.
@@ -460,6 +487,7 @@ int main() {
     while_it_answers();
     circle_while_it_answers();
     guide();
+    guide_offline();
     guide_take_stays_in_the_guide();
     guide_take_that_comes_late();
     offer();

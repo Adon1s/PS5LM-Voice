@@ -32,6 +32,11 @@ struct ModelInfo {
     // none) and took exactly 1,054 MiB more of the console's pool (2026-11-11).
     // 0 when the tensor list is beyond the bytes read (a model host's first MBs).
     uint64_t    unloaded_bytes  = 0;
+    // PS5LM Voice: where the last tensor ends, from the tensor list: the least the
+    // whole file can be. 0 when the list was not read whole or has a type unknown
+    // here. A file shorter than this is still being copied, or was cut short.
+    uint64_t    whole_bytes     = 0;
+    bool        cut_short       = false;
     uint32_t    n_layer               = 0;
     uint32_t    n_ff                  = 0;   // feed-forward width, the widest layer's
     uint32_t    eff_ff                = 0;   // effective active FFN width per token (dense or active MoE + shared)

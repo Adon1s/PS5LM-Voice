@@ -403,6 +403,12 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     asleep, and once it is ready it is set to load at every start. It says when a drive has no room (with the 1 GiB
     `Market::enqueue` keeps free), when huggingface.co does not answer (`Market::check_online` asks for the first KiB
     of a model file, so a blocked file server shows too), and when the microphone is muted or hears nothing.
+  - Without internet, which is how many jailbroken consoles are kept, it does not ask for a connection: it names the
+    file, its page on huggingface.co and where to put it (a USB drive or FTP), shows the copy growing, and goes on by
+    itself when all of it is there. The app looks at the model folders every two seconds meanwhile.
+  - A model file that is not all there is no longer offered for loading: the header says where the last tensor ends
+    (`ModelInfo::whole_bytes`, `model_plan.cpp`). The Models page says how much of it there is. Checked against 28 files on a PC:
+    27 end exactly there, and one with a tensor type not in the list is not judged.
   - It comes up by itself only on a console nobody has used the app on: no `guide.txt`, no saved settings, no
     downloads, no `app-args.txt` and no models. Settings > Startup runs it again. `guide.txt` keeps where it is, since
     loading a model restarts the app; a load that never got ready is not tried again by itself, so a model that stops

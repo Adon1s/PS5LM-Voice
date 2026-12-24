@@ -326,15 +326,45 @@ std::string find_mmproj(const std::string & model_path, uint32_t n_embd) {
 
 namespace {
 
+// PS5LM Voice: a tensor's bytes, from ggml's block sizes (ggml.c, type_traits). 0 for a type not in the list.
+uint64_t tensor_bytes(uint32_t type, const std::vector<uint64_t> & dims) {
+    struct Block {
+        uint32_t type;
+        uint32_t values, bytes;
+    };
+    static constexpr Block blocks[] = {
+        { 0, 1, 4 },     { 1, 1, 2 },     { 2, 32, 18 },    { 3, 32, 20 },   { 6, 32, 22 },    { 7, 32, 24 },    { 8, 32, 34 },
+        { 10, 256, 84 }, { 11, 256, 110 }, { 12, 256, 144 }, { 13, 256, 176 }, { 14, 256, 210 }, { 15, 256, 292 }, { 16, 256, 66 },
+        { 17, 256, 74 }, { 18, 256, 104 }, { 19, 256, 50 },  { 20, 32, 18 },  { 21, 256, 110 }, { 22, 256, 82 },  { 23, 256, 92 },
+        { 24, 1, 1 },    { 25, 1, 2 },    { 26, 1, 4 },     { 27, 1, 8 },    { 28, 1, 8 },     { 29, 256, 56 },  { 30, 1, 2 },
+        { 34, 256, 54 }, { 35, 256, 66 }, { 39, 32, 17 },
+    };
+    for (const Block & b : blocks) {
+        if (b.type == type) {
+            uint64_t n = 1;
+            for (const uint64_t d : dims) {
+                if (d != 0 && n > (1ull << 50) / d) {
+                    return 0;  // no tensor is that large: a broken list
+                }
+                n *= d;
+            }
+            return (n + b.values - 1) / b.values * b.bytes;
+        }
+    }
+    return 0;
+}
+
 // PS5LM Voice: the bytes of the tensors in blocks from `first_layer` on (the MTP
 // blocks), sized by their offsets in the tensor list that `r` is at. 0 when
-// the list cannot be read whole.
+// the list cannot be read whole. `whole`: where the last tensor ends in the file.
 uint64_t unloaded_tensor_bytes(Reader & r, uint64_t n_tensors, uint64_t first_layer, uint64_t align,
-                               uint64_t file_bytes) {
+                               uint64_t file_bytes, uint64_t * whole) {
     struct Tensor {
         uint64_t offset;
         bool     unloaded;
     };
+    uint64_t end_of_data = 0;
+    bool     sized = true;
     std::vector<Tensor> tensors;
     for (uint64_t i = 0; i < n_tensors && !r.bad && i < (1u << 20); i++) {
         const std::string name = r.str();
@@ -343,9 +373,15 @@ uint64_t unloaded_tensor_bytes(Reader & r, uint64_t n_tensors, uint64_t first_la
             r.bad = true;
             break;
         }
-        r.skip(8ull * dims);
-        r.get<uint32_t>();  // type
+        std::vector<uint64_t> shape(dims);
+        for (uint64_t & d : shape) {
+            d = r.get<uint64_t>();
+        }
+        const uint32_t type   = r.get<uint32_t>();
         const uint64_t offset = r.get<uint64_t>();
+        const uint64_t bytes  = tensor_bytes(type, shape);
+        sized = sized && bytes > 0 && offset < (1ull << 50);
+        end_of_data = std::max(end_of_data, sized ? offset + bytes : 0);
         const bool     block  = name.rfind("blk.", 0) == 0;
         const uint64_t layer  = block ? std::strtoull(name.c_str() + 4, nullptr, 10) : 0;
         tensors.push_back({ offset, (block && layer >= first_layer) || name.find(".nextn.") != std::string::npos });
@@ -354,6 +390,9 @@ uint64_t unloaded_tensor_bytes(Reader & r, uint64_t n_tensors, uint64_t first_la
         return 0;
     }
     const uint64_t data = (r.tell() + align - 1) / align * align;
+    if (sized && !tensors.empty()) {
+        *whole = data + end_of_data;
+    }
     if (data >= file_bytes) {
         return 0;
     }
@@ -471,9 +510,13 @@ ModelInfo parse_model_info(Reader r, const std::string & path, uint64_t file_byt
         const std::string arch_dot = strs["general.architecture"] + ".";
         const uint64_t n_mtp    = ints.count(arch_dot + "nextn_predict_layers") ? ints[arch_dot + "nextn_predict_layers"] : 0;
         const uint64_t n_blocks = ints.count(arch_dot + "block_count") ? ints[arch_dot + "block_count"] : 0;
-        if (!meta_bad && !r.bad && n_mtp > 0 && n_blocks > n_mtp) {
+        if (!meta_bad && !r.bad) {
             const uint64_t align = ints.count("general.alignment") && ints["general.alignment"] ? ints["general.alignment"] : 32;
-            m.unloaded_bytes = unloaded_tensor_bytes(r, n_tensors, n_blocks - n_mtp, align, m.file_bytes);
+            const bool     mtp   = n_mtp > 0 && n_blocks > n_mtp;
+            const uint64_t bytes = unloaded_tensor_bytes(r, n_tensors, mtp ? n_blocks - n_mtp : ~0ull, align, m.file_bytes,
+                                                         &m.whole_bytes);
+            m.unloaded_bytes = mtp ? bytes : 0;
+            m.cut_short      = m.whole_bytes > m.file_bytes;
         }
     }
     if (f) {

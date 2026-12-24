@@ -1762,7 +1762,8 @@ std::vector<Dashboard::ActionHint> Dashboard::current_hints() const {
                     h.push_back(choose);
                     h.push_back({ { ui::Button::cross, guide_.row(guide_.cursor(), w) ? "Use it" : "Download it" }, Action::confirm });
                 } else if (w.online == 0) {
-                    h.push_back({ { ui::Button::cross, market_.asking_online ? "Asking again" : "Try again" }, Action::confirm });
+                    h.push_back(choose);  // the steps under the cards are for the one chosen
+                    h.push_back({ { ui::Button::cross, market_.asking_online ? "Looking" : "Look for internet again" }, Action::confirm });
                 }
                 break;
             case GuideStep::mic:
@@ -3650,6 +3651,7 @@ void Dashboard::do_guide(const Guide::Act & act, ui::Feedback * feedback) {
         case A::moved: play(Cue::focus); return;
         case A::refused: play(Cue::error); return;
         case A::online: request_ = { Request::check_online, {} }; return;
+        case A::forget: request_ = { Request::download_remove, "", act.index }; break;
         case A::load:
             request_ = { Request::load, act.path };
             play(Cue::launch);
@@ -3677,7 +3679,7 @@ void Dashboard::do_guide(const Guide::Act & act, ui::Feedback * feedback) {
 // Every frame: what the guide does by itself. Not while a question, a
 // countdown or slow work has the screen, and one request at a time.
 void Dashboard::tick_guide(float dt, ui::Feedback * feedback) {
-    if (busy() || storage_dialog_ || screen_ask_ != ScreenAsk::none || countdown_ >= 0 || request_.kind != Request::none) {
+    if (busy() || storage_dialog_ || screen_ask_ != ScreenAsk::none || countdown_ >= 0 || talking_ || request_.kind != Request::none) {
         return;
     }
     do_guide(guide_.update(guide_world(), dt), feedback);
@@ -3778,8 +3780,9 @@ void Dashboard::draw_guide_pick(gfx::DrawList & l) const {
     const ui::Fonts & f = fonts_;
     const Guide::World world = guide_world();
     const bool offline = world.online == 0;
-    guide_title(l, f, "Pick a model to talk to",
-                "The model is what answers you. It downloads once, then runs on this PS5, not in the cloud.");
+    guide_title(l, f, offline ? "This PS5 is offline, and that's fine" : "Pick a model to talk to",
+                offline ? "The model runs on the PS5 and needs no internet. Pick one, and bring it over from a PC."
+                        : "The model is what answers you. It downloads once, then runs on this PS5, not in the cloud.");
     const Drive * drive = guide_.drive(world);
     for (int i = 0; i < kGuidePickCount; ++i) {
         const int at = guide_suggestion(i);
@@ -3789,8 +3792,9 @@ void Dashboard::draw_guide_pick(gfx::DrawList & l) const {
         const Suggestion & s = kSuggestions[at];
         const ModelRow * here = guide_.row(i, world);
         const Download * d = guide_.download(i, world);
-        const bool coming = !here && d && d->state != DownloadState::done;
-        const bool can = guide_.can(i, world);
+        const bool coming = !here && d && d->state != DownloadState::done && !offline;
+        const ModelRow * part = guide_.arriving(i, world);  // being copied from a PC
+        const bool can = offline || guide_.can(i, world);
         const bool on = i == guide_.cursor() && can;
         const Rect r = guide_card(i, kGuidePickCount, kPickH);
         if (on) {
@@ -3816,6 +3820,7 @@ void Dashboard::draw_guide_pick(gfx::DrawList & l) const {
         const double gib = (double) (s.model.bytes + (s.mmproj.file ? s.mmproj.bytes : 0)) / 1073741824.0;
         put(l, f.regular, "Download", x, y + 328, 22, can ? kInk2 : kInk3);
         put(l, f.regular, here ? (here->current ? std::string("Running now") : std::string("On this PS5"))
+                               : part ? format("Copying, %.0f%%", std::floor(100.0 * part->size_gib / part->whole_gib))
                                : coming ? "Started, " + gb(gib) : gb(gib), x + tw, y + 328, 22, can ? kInk : kInk3, gfx::Align::right);
         put(l, f.regular, "Speed", x, y + 366, 22, can ? kInk2 : kInk3);
         put(l, f.regular, format("about %.0f tokens a second", s.tps < 100 ? (double) s.tps : std::round(s.tps / 10.0) * 10.0), x + tw,
@@ -3823,10 +3828,30 @@ void Dashboard::draw_guide_pick(gfx::DrawList & l) const {
     }
     float ty = kGuideTop + kPickH + 58;
     if (offline) {
-        put(l, f.regular, "This PS5 can't reach huggingface.co, where the models come from", kLeft, ty, 28, kInk);
-        put(l, f.regular, "Check its internet connection, and that your DNS or ad blocker lets huggingface.co through.", kLeft, ty + 42,
-            22, kInk2);
-        put(l, f.regular, "Or copy a .gguf file to PS5LM/models on a USB drive and start PS5LM Voice again.", kLeft, ty + 74, 22, kInk2);
+        const Suggestion & s = kSuggestions[std::max(0, guide_suggestion(guide_.cursor()))];
+        const ModelRow * part = guide_.arriving(guide_.cursor(), world);
+        const std::string dir = drive ? drive->models : settings_.download_dir;
+        const bool ftp = dir.rfind("/data/", 0) == 0;  // the app's own storage is out of FTP's reach
+        const std::string rows[][2] = {
+            { "On a PC, open  huggingface.co/" + std::string(s.repo), "and download  " + std::string(s.model.file) },
+            { "Copy it to  PS5LM/models  on a USB drive (exFAT), and plug it in",
+              ftp ? "or send it by FTP to  " + dir : std::string() },
+            { part ? "It's coming in: " + format("%.1f", part->size_gib) + " of " + gb(part->whole_gib)
+                   : std::string("That's all. The guide goes on by itself when the file is here"),
+              part ? "The guide goes on by itself when all of it is here" : "" },
+        };
+        if (guide_.row(guide_.cursor(), world)) {
+            put(l, f.regular, std::string(s.name) + " is on this PS5 already. Cross goes on with it.", kLeft, kGuideTop + kPickH + 64, 28, kInk);
+            return;
+        }
+        float ry = kGuideTop + kPickH + 58;
+        for (int i = 0; i < 3; ++i) {
+            l.circle(kLeft + 18, ry - 8, 18, kRaised);
+            put(l, f.semibold, format("%.0f", i + 1.0), kLeft + 18, ry - 1, 20, kInk, gfx::Align::center);
+            const float w = put(l, f.regular, rows[i][0], kLeft + 56, ry, 24, kInk);
+            put(l, f.regular, f.regular.font->fit(rows[i][1], 24, kRight - kLeft - 56 - w - 12), kLeft + 56 + w + 12, ry, 24, kInk2);
+            ry += 50;
+        }
         return;
     }
     if (!guide_.refusal().empty()) {
