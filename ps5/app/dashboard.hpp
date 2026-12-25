@@ -83,7 +83,8 @@ class Dashboard {
     }
     // PS5LM Voice: what the next load may borrow, MiB, once Settings changed it; -1 while it is what this start may.
     void set_system_next(int mib) { system_next_mib_ = mib; }
-    std::string memory_note(bool wide) const;  // "12.8 GB after the next load", or empty when that changes nothing
+    std::string memory_note() const;  // beside "Memory": "12.8 GB after a reload", "with 512 MB extra", or empty
+    bool asks_reload() const { return reload_dialog_; }
     const Settings & settings() const { return settings_; }
     void set_logs(std::vector<std::string> app, std::vector<std::string> llama);
     bool wants_logs() const;  // the logs are on screen: keep them fresh
@@ -145,7 +146,9 @@ class Dashboard {
                     // the conversation). Sending, typed or spoken, stays `ask`.
                     talk_start, talk_stop, talk_cancel, chat_new,
                     // PS5LM Voice, the first-start guide: does huggingface.co answer.
-                    check_online } kind = none;
+                    check_online,
+                    // PS5LM Voice: the running model again, as it is, so a changed setting counts.
+                    reload } kind = none;
         std::string path;   // a model, a market query, the folder a download goes to (empty: the setting), or what to ask
         int repo = -1, file = -1;  // a market file, a download's index (repo), or a suggestion's (repo; file 1: for the guide)
         int drop = -1;             // PS5LM Voice: a stopped download this one replaces, by its index
@@ -204,6 +207,8 @@ class Dashboard {
     void draw_logs(hui::gfx::DrawList & list, const hui::gfx::Rect & area) const;
     void draw_dialogs(hui::gfx::DrawList & list) const;
     void draw_report_dialog(hui::gfx::DrawList & list) const;
+    void draw_reload_dialog(hui::gfx::DrawList & list) const;
+    const ModelRow * reloads() const;  // the running model, when it still fits with what the next load gets
     void draw_storage_dialog(hui::gfx::DrawList & list) const;
     void update_storage_dialog(const hui::InputFrame & input, hui::ui::Feedback & feedback);
     void draw_busy(hui::gfx::DrawList & list) const;
@@ -316,6 +321,8 @@ class Dashboard {
     bool  full_storage_ = true;     // /data is open to the app
     int   system_now_mib_ = 0;      // PS5LM Voice: set_system_memory()
     int   system_next_mib_ = -1;    // PS5LM Voice: set_system_next()
+    bool  ask_reload_ = false;      // PS5LM Voice: an amount to borrow was just chosen
+    bool  reload_dialog_ = false;   // ... and only counts once the model loads again: now, or later
     bool  system_from_env_ = false;
     double app_storage_gib_ = 16;
     bool  storage_dialog_ = false;  // full storage is closed: use the app's own, or how to open it

@@ -946,9 +946,10 @@ int main(int argc, char ** argv) {
     for (int i = 0; i < 3; ++i) {
         step(15, nav(D::down), false);
     }
+    dash.set_system_next(512);  // main.cpp says so once it is chosen
     step(30, press(A::confirm), false);
-    dash.set_system_next(512);  // as main.cpp does
-    step(2, {}, false);
+    shot("15-settings-system-question");
+    step(20, press(A::back), false);
     shot("15-settings-system-chosen");
     dash.set_system_next(-1);
     dash.set_system_memory(512, false);
@@ -1190,7 +1191,7 @@ int main(int argc, char ** argv) {
     // PS5LM Voice: Home's memory total: 512 MB chosen and not loaded yet, then loaded with it.
     dash.set_system_next(512);
     step(40, {}, false);
-    shot("50-home-memory-next-load");
+    shot("50-home-memory-reload");
     dash.set_system_next(-1);
     g_system_total_gib = 0.5;
     g_system_gib = 166.0 / 1024;

@@ -852,7 +852,16 @@ void Dashboard::update(const hui::InputFrame & raw, float dt, ui::Feedback & fee
     prompt_.keyboard.style.binding_glyphs = (input_mode_ == InputMode::controller);
 
     const hui::InputFrame none{};
-    const bool dialog = market_confirm_ || market_space_ || picker_ || report_dialog_ || storage_dialog_;
+    // PS5LM Voice: an amount to borrow was chosen in the last frame, and main.cpp has said since what a load gets.
+    if (ask_reload_) {
+        ask_reload_ = false;
+        if (system_next_mib_ >= 0 && !live_.model_label.empty() &&
+            (live_.state == ServerState::ready || live_.state == ServerState::generating)) {
+            reload_dialog_ = true;
+            feedback.play(Cue::modal_open);
+        }
+    }
+    const bool dialog = market_confirm_ || market_space_ || picker_ || report_dialog_ || storage_dialog_ || reload_dialog_;
     hui::InputFrame input = busy() ? none : raw;  // busy: the screen says so, buttons wait
     age_ += dt;
     clock_ += dt;
@@ -1510,6 +1519,18 @@ void Dashboard::update_settings(const hui::InputFrame & input, ui::Feedback & fe
         update_picker(input, feedback);
         return;
     }
+    // PS5LM Voice: the new amount to borrow counts once the model loads again.
+    if (reload_dialog_) {
+        if (input.is_pressed(Action::confirm) && reloads()) {
+            reload_dialog_ = false;
+            request_ = { Request::reload, "" };
+            feedback.play(Cue::launch);
+        } else if (input.is_pressed(Action::confirm) || input.is_pressed(Action::back)) {
+            reload_dialog_ = false;
+            feedback.play(Cue::modal_close);
+        }
+        return;
+    }
     // What a debug report holds, before the first one.
     if (report_dialog_) {
         if (input.is_pressed(Action::confirm)) {
@@ -1610,6 +1631,7 @@ void Dashboard::update_picker(const hui::InputFrame & input, ui::Feedback & feed
         settings_ = all[(size_t) picker_cursor_].value;
         request_ = { Request::settings, "" };
         picker_ = false;
+        ask_reload_ = kCategories[setting_category_].rows[setting_row_].id == Setting::system_memory;  // PS5LM Voice
         feedback.play(Cue::select);
     } else if (input.is_pressed(Action::back)) {
         picker_ = false;
@@ -1738,7 +1760,7 @@ void Dashboard::draw_dock(gfx::DrawList & l) const {
 }
 
 std::vector<Dashboard::ActionHint> Dashboard::current_hints() const {
-    if (market_confirm_ || market_space_ || report_dialog_ || storage_dialog_ || prompt_.visible() ||
+    if (market_confirm_ || market_space_ || report_dialog_ || storage_dialog_ || reload_dialog_ || prompt_.visible() ||
         screen_ask_ != ScreenAsk::none) {
         return {};  // the dialog has its own
     }
@@ -3302,10 +3324,14 @@ void Dashboard::draw_settings(gfx::DrawList & l) const {
         // PS5LM Voice: what the model may borrow now, when that is not what the row says.
         if (r.id == Setting::system_memory) {
             const std::string now = system_now_mib_ > 0 ? format("%.0f MB", (double) system_now_mib_) : std::string("off");
+            const std::string rest = ". Close the app before rest mode";
             if (system_from_env_) {
                 help = "Now " + now + ", from PS5LM_SYSTEM_MIB in env.txt, which wins over this row";
             } else if ((int) settings_.system_mib != system_now_mib_) {
-                help = "Now " + now + "; this applies when a model next loads. Close the app before rest mode";
+                help = (system_now_mib_ > 0 ? "Still " + now + " until the model loads again" :
+                                              std::string("Not in use yet: it counts once a model loads")) + rest;
+            } else if (system_now_mib_ > 0) {
+                help = "In use: " + now + " more for the model" + rest;
             }
         }
         put(l, f.regular, f.regular.font->fit(help, 20, kRight - kListX - 340),
@@ -3446,6 +3472,10 @@ void Dashboard::draw_dialogs(gfx::DrawList & l) const {
         draw_report_dialog(l);
         return;
     }
+    if (page_ == kSettingsPage && reload_dialog_) {
+        draw_reload_dialog(l);
+        return;
+    }
     if (!(page_ == kModelsPage && (market_confirm_ || market_space_))) {
         return;
     }
@@ -3536,6 +3566,58 @@ void Dashboard::draw_storage_dialog(gfx::DrawList & l) const {
     layout.text_size = 22;
     layout.cy = r.y + r.h - 56;
     draw_action_hints(l, h.data(), (int) h.size(), r.x + r.w - 56, layout);
+}
+
+// PS5LM Voice: the amount to borrow only counts once the model loads again, so ask right away. The mouse uses the
+// same rectangle and buttons.
+namespace {
+constexpr Rect kReloadSheet{ 960 - 480, 540 - 195, 960, 390 };
+const ui::Hint kReloadHints[] = { { ui::Button::circle, "Later" }, { ui::Button::cross, "Reload now" } };
+const ui::Hint kNoReloadHints[] = { { ui::Button::circle, "OK" } };
+}  // namespace
+
+const ModelRow * Dashboard::reloads() const {
+    for (const auto & m : live_.models) {
+        if (m.current) {
+            return m.fits ? &m : nullptr;
+        }
+    }
+    return nullptr;
+}
+
+void Dashboard::draw_reload_dialog(gfx::DrawList & l) const {
+    const ui::Fonts & f = fonts_;
+    const Rect & r = kReloadSheet;
+    sheet(l, r);
+    const ModelRow * m = reloads();
+    const std::string now = gb(memory_now(live_).total), next = gb(live_.pool_gib + system_next_mib_ / 1024.0);
+    std::string name, build;
+    split_name(live_.model_label, &name, &build);
+    float y = r.y + 140;
+    const auto para = [&](const std::string & text, Color c) {
+        for (const auto & line : wrap(f.regular, text, 24, r.w - 112)) {
+            put(l, f.regular, line, r.x + 56, y, 24, c);
+            y += 36;
+        }
+        y += 14;
+    };
+    put(l, f.semibold, m ? "Reload the model now?" : "Saved for the next model", r.x + 56, r.y + 86, 34, kInk);
+    if (m) {
+        para("The memory goes from " + now + " to " + next + " once " + name + " loads again. That takes less than a minute.", kInk2);
+        if (m->text_only) {
+            para("With that much it reads text only, no images.", kInk2);
+        }
+        para(chat_.turns.empty() ? "The server does not answer until then."
+                                 : "The server does not answer until then, and the chat on Home starts over.", kInk3);
+    } else {
+        para("The memory goes from " + now + " to " + next + " once a model loads. " + name + " does not fit in that, so it "
+             "stays as it is until you load another one.", kInk2);
+    }
+    ui::HintLayout layout;
+    layout.size = 32;
+    layout.text_size = 22;
+    layout.cy = r.y + r.h - 56;
+    draw_action_hints(l, m ? kReloadHints : kNoReloadHints, m ? 2 : 1, r.x + r.w - 56, layout);
 }
 
 // Before the first debug report: what goes in it, and what never does.
@@ -3636,6 +3718,7 @@ void Dashboard::begin_guide(bool first) {
 // Only when no other question, list or keyboard is open, and nobody is talking.
 bool Dashboard::offering() const {
     return !guide_.covers() && !market_confirm_ && !market_space_ && !picker_ && !report_dialog_ && !storage_dialog_ &&
+           !reload_dialog_ &&
            !prompt_.visible() && !talking_ && screen_ask_ == ScreenAsk::none && guide_.offers(guide_world());
 }
 
@@ -4134,17 +4217,17 @@ float Dashboard::wake_line(gfx::DrawList & l, float x, float y, float size, Colo
     return w;
 }
 
-// PS5LM Voice: the total counts what the model may borrow of the system's memory (memory_now). A change in Settings
-// is not in it before a model loads: until then a note says what it will be.
-std::string Dashboard::memory_note(bool wide) const {
-    if (system_next_mib_ < 0) {
-        return {};
+// PS5LM Voice: the total counts what the model may borrow of the system's memory (memory_now), and this says so. A
+// change in Settings is not in it before a model loads: until then it says what the total will be.
+std::string Dashboard::memory_note() const {
+    const MemoryNow now = memory_now(live_);
+    if (system_next_mib_ >= 0) {
+        const std::string next = gb(live_.pool_gib + system_next_mib_ / 1024.0);
+        if (next != gb(now.total)) {
+            return next + (live_.model_label.empty() ? " after the next load" : " after a reload");
+        }
     }
-    const std::string next = gb(live_.pool_gib + system_next_mib_ / 1024.0);
-    if (next == gb(memory_now(live_).total)) {
-        return {};
-    }
-    return wide ? next + " after the next load" : "Next load: " + next;
+    return now.may_borrow * 1024.0 < 0.5 ? std::string() : format("with %.0f MB extra", now.may_borrow * 1024.0);
 }
 
 // One bar: what the model (and the app) holds, the screen's share in blue,
@@ -4157,7 +4240,7 @@ void Dashboard::draw_memory(gfx::DrawList & l, float x, float y, float w) const 
     const double scr = std::min(used, screen_.cost_gib), held = used - scr;
     const double lent = std::min(now.borrowed, held);  // PS5LM Voice: the model's, from the system's memory
     const float label = put(l, f.regular, "Memory", x, y, 22, kInk2);
-    put(l, f.regular, memory_note(w >= 600), x + label + 20, y, 20, kInk3);
+    put(l, f.regular, memory_note(), x + label + 20, y, 20, kInk);
     put(l, f.regular, format("%.1f", used) + " of " + gb(pool), x + w, y, 22, kInk, gfx::Align::right);
     const float by = y + 16, bh = 6;
     l.rounded_rect({ x, by, w, bh }, 3, kHair);
@@ -4679,6 +4762,21 @@ void Dashboard::handle_pointer(const PointerInput & pointer, hui::InputFrame * i
         return;
     }
 
+    if (page_ == kSettingsPage && reload_dialog_) {  // PS5LM Voice
+        if (!pointer.left_pressed) {
+            return;
+        }
+        const Rect & r = kReloadSheet;
+        ui::HintLayout layout;
+        layout.size      = 32.0f;
+        layout.text_size = 22.0f;
+        layout.cy        = r.y + r.h - 56.0f;
+        const bool can = reloads() != nullptr;
+        const int  hit = hit_action_hints(px, py, can ? kReloadHints : kNoReloadHints, can ? 2 : 1, r.x + r.w - 56.0f, layout);
+        if (hit == 0 || !in_rect(px, py, r)) press(Action::back);
+        else if (hit == 1) press(Action::confirm);
+        return;
+    }
     if (page_ == kSettingsPage && report_dialog_) {
         if (!pointer.left_pressed) {
             return;

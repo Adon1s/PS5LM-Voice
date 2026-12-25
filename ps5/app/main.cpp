@@ -2115,6 +2115,14 @@ int main(int, char **) {
             ps5lm::log_line("restarting to ask for /data again\n");
             dash.set_busy("Starting again", "PS5LM Voice asks the HEN for full storage once more");
             restart_at = n + 3;
+        } else if (req.kind == Dashboard::Request::reload && !models.running.empty() && restart_at == 0) {
+            // PS5LM Voice: the same model as it runs now. app-args.txt loads it by itself and stays in place.
+            if (read_lines(g_files.args).empty()) {
+                std::ofstream(g_files.choice) << models.running << "\n";
+            }
+            ps5lm::log_line("restarting to load %s again\n", models.running.c_str());
+            dash.set_busy("Loading " + base_name(models.running) + " again", "The app restarts, so that the new setting counts");
+            restart_at = n + 3;
         }
         // A debug report, on a thread of its own: the ports and the kernel log
         // take seconds. The first one was explained on the screen; remember it.

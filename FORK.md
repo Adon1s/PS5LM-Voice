@@ -431,12 +431,16 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   the app's pool and what was borrowed at that moment, so choosing 512 MB seemed to change nothing.
   - `memory_now` (`stats.cpp`) is the one place it is counted, for Home, Settings, the Console page and the question
     before the screen goes off. What is not borrowed yet is free. The planner's budget already counted it.
-  - A changed setting is not in the total before a load, since the running model cannot use it: "12.8 GB after the next
-    load" in Settings, "Next load: 12.8 GB" on Home.
+  - A changed setting is not in the total before a load, since the running model cannot use it. A small note was
+    easy to miss, so the app now asks right after the choice: "Reload the model now?" (`Request::reload`, the same
+    model with the same `app-args.txt`). With "Later", Home and Settings say "12.8 GB after a reload", and choosing the
+    amount again asks again. Loaded with it, they say "with 512 MB extra". A model that would not fit without the
+    memory is left running, and the app says so.
   - Once the system runs short, the limit is what the model has (`sysmem_total`), and the total goes down with it.
   - Host tests: `dashboard_test.cpp` and `sysmem_test.cpp`.
   - Checked on the console, firmware 12.40 (build `7e2f139`, which called itself 1.0.1, 2026-12-24), Q2_K_XL with images
     at 8k. Off: 12.3 GB, 1,118 / 1,144 MiB free when ready, as before. 512 MB chosen: still 12.3, with the note on Home and
     in Settings. Loaded with it: 12.8 GB on Home, Settings and the Console page, 6 MiB borrowed after the warm-up. Off
     again: the note says 12.3, and so does the total after the next start.
-  - Not seen on the console: the total going down when the system runs short.
+  - Not seen on the console: the total going down when the system runs short, and the question about the reload, which
+    came after that build.

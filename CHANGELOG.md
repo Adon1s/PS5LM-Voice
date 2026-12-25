@@ -25,9 +25,9 @@ PS5LM's.
 - Home with no models offers to get one, and goes to the suggested ones.
 - A model file that is still being copied, or was cut short, is not offered for loading.
 - The memory total on Home, in Settings and on the Console page counts what the model may borrow of the PS5's own
-  memory (Settings > Borrow system memory): 12.8 GB with 512 MB, not 12.3. A change there counts once a model loads
-  with it; until then a note says what the total will be. If the PS5 runs short and lends no more, the total goes down
-  to what the model has.
+  memory (Settings > Borrow system memory): 12.8 GB with 512 MB, not 12.3, and says "with 512 MB extra". A change there
+  counts once the model loads again, so the app offers to do that right away; later, a note says what the total will be.
+  If the PS5 runs short and lends no more, the total goes down to what the model has.
 
 ## [Unreleased]
 

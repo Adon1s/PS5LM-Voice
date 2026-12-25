@@ -60,6 +60,12 @@ struct Tv {
         in.pressed = hui::action_bit(a);
         frame(in);
     }
+    void nav(hui::Direction d) {
+        hui::InputFrame in;
+        in.connected = true;
+        in.nav = d;
+        frame(in);
+    }
     void hold(Action a, float seconds) {
         for (int i = 0; i < (int) (seconds * 60 + 0.5f); ++i) {
             hui::InputFrame in;
@@ -487,21 +493,21 @@ void memory_total() {
     tv.dash.set_system_next(512);
     tv.frame();
     assert(near(memory_now(l).total, 12.25));
-    assert(tv.dash.memory_note(true) == "12.8 GB after the next load" && tv.dash.memory_note(false) == "Next load: 12.8 GB");
+    assert(tv.dash.memory_note() == "12.8 GB after a reload");
     // Taken back before a load.
     tv.dash.set_system_next(-1);
-    assert(tv.dash.memory_note(true).empty());
+    assert(tv.dash.memory_note().empty());
     // Loaded with it: what is not borrowed yet is free, and borrowing some of it moves nothing but that.
     l.system_total_gib = 0.5;
     tv.frame();
     assert(near(memory_now(l).total, 12.75) && near(memory_now(l).used, 11.5) && near(memory_now(l).free, 1.25));
-    assert(tv.dash.memory_note(true).empty());
+    assert(tv.dash.memory_note() == "with 512 MB extra");
     l.system_gib = 0.25;
     tv.frame();
     assert(near(memory_now(l).total, 12.75) && near(memory_now(l).used, 11.75) && near(memory_now(l).free, 1.0));
     // Off again, not loaded yet.
     tv.dash.set_system_next(0);
-    assert(tv.dash.memory_note(false) != "" && tv.dash.memory_note(false) != "Next load: 12.8 GB");
+    assert(tv.dash.memory_note().find(" after a reload") != std::string::npos && tv.dash.memory_note() != "12.8 GB after a reload");
     tv.dash.set_system_next(-1);
     // The system runs short: the total is down to what the model has.
     l.system_total_gib = 0.25;
@@ -509,7 +515,85 @@ void memory_total() {
     assert(near(memory_now(l).total, 12.5) && near(memory_now(l).free, 0.75));
     // A next load that gets the same is no news.
     tv.dash.set_system_next(256);
-    assert(tv.dash.memory_note(true).empty() && tv.dash.memory_note(false).empty());
+    assert(tv.dash.memory_note() == "with 256 MB extra");
+}
+
+// Settings > Screen and memory > Borrow system memory, on the row.
+void to_borrow_row(Tv & tv) {
+    while (tv.dash.page() != Dashboard::kSettingsPage) {
+        tv.press(Action::page_next);
+    }
+    tv.press(Action::confirm);
+    for (int i = 0; i < 3; ++i) {
+        tv.nav(hui::Direction::down);
+    }
+}
+
+// Another amount in the list, `steps` further down; then main.cpp's answer, what the next load gets.
+void choose_borrow(Tv & tv, int steps, int next) {
+    tv.press(Action::confirm);
+    for (int i = 0; i < steps; ++i) {
+        tv.nav(hui::Direction::down);
+    }
+    tv.press(Action::confirm);
+    assert(tv.last() == R::settings);
+    tv.dash.set_system_next(next);
+    tv.frame();
+}
+
+// It counts once the model loads again, so the app asks, and does it.
+void borrowing_offers_a_reload() {
+    Tv tv;
+    tv.live.pool_gib = 12.25;
+    to_borrow_row(tv);
+    choose_borrow(tv, 3, 512);
+    assert(tv.dash.settings().system_mib == 512 && tv.dash.asks_reload());
+    tv.press(Action::page_next);  // the question takes every button
+    assert(tv.dash.page() == Dashboard::kSettingsPage && tv.dash.asks_reload());
+    tv.press(Action::back);  // later: the note stays
+    assert(!tv.dash.asks_reload() && tv.count(R::reload) == 0 && tv.dash.memory_note() == "12.8 GB after a reload");
+    choose_borrow(tv, 0, 512);  // the same again asks again
+    assert(tv.dash.asks_reload());
+    tv.press(Action::confirm);
+    assert(!tv.dash.asks_reload() && tv.count(R::reload) == 1 && tv.count(R::load) == 0);
+    tv.run(1);
+    assert(tv.count(R::reload) == 1);
+}
+
+void borrowing_asks_only_when_it_helps() {
+    {   // What runs has it already, or env.txt decides.
+        Tv tv;
+        to_borrow_row(tv);
+        choose_borrow(tv, 3, -1);
+        assert(!tv.dash.asks_reload());
+    }
+    {   // Nothing is loaded: the next model gets it.
+        Tv tv;
+        tv.live.state = ServerState::no_model;
+        tv.live.model_label.clear();
+        tv.live.models[0].current = false;
+        tv.run(0.1f);
+        to_borrow_row(tv);
+        choose_borrow(tv, 3, 512);
+        assert(!tv.dash.asks_reload());
+    }
+    {   // Without the memory the model would not load again: it says so, and leaves it running.
+        Tv tv;
+        to_borrow_row(tv);
+        tv.live.models[0].fits = false;
+        choose_borrow(tv, 3, 512);
+        assert(tv.dash.asks_reload());
+        tv.press(Action::confirm);
+        assert(!tv.dash.asks_reload() && tv.count(R::reload) == 0);
+    }
+    {   // Another row of the list does not ask.
+        Tv tv;
+        to_borrow_row(tv);
+        tv.dash.set_system_next(512);
+        tv.nav(hui::Direction::up);  // Sleep the screen after
+        choose_borrow(tv, 1, 512);
+        assert(tv.dash.settings().screen_sleep_min == 5 && !tv.dash.asks_reload());
+    }
 }
 
 }  // namespace
@@ -534,6 +618,8 @@ int main() {
     offer_waits_its_turn();
     empty_library();
     memory_total();
+    borrowing_offers_a_reload();
+    borrowing_asks_only_when_it_helps();
     std::puts("dashboard_test: ok");
     return 0;
 }
