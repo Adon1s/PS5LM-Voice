@@ -27,6 +27,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cctype>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -307,8 +308,14 @@ std::string take_request_file(const std::string & path) {
         return {};
     }
     std::string line;
-    std::ifstream(path) >> line;
+    {
+        std::ifstream in(path);
+        std::getline(in, line);
+    }
     unlink(path.c_str());
+    while (!line.empty() && std::isspace((unsigned char) line.back())) {
+        line.pop_back();  // "\r" from a PC
+    }
     return line.empty() ? std::string("-") : line;
 }
 
@@ -873,6 +880,14 @@ struct Models {
         model_part.ctx         = p.ctx;
         model_part.kv_type     = p.kv_type;
         model_part.kv_gib      = p.kv_gib;
+        if (p.fits && p.stream_rows) {
+            // Respect any explicit overrides in env.txt (overwrite = 0).
+            setenv("LLAMA_STREAM_ROWS", "1", 0);
+            setenv("LLAMA_STREAM_TOK_EMBD", "1", 0);
+        }
+        if (p.fits && p.moe_stream) {
+            setenv("GGML_VK_PRERECORD", "1", 0);
+        }
         return p.fits ? p.args : std::vector<std::string>{};
     }
 
@@ -894,8 +909,21 @@ struct Models {
             chdir(g_files.scratch.c_str());
             args.insert(args.end(), { "--tools", kTools, "--allow-unauthenticated-tools" });
         }
-        for (const auto & a : args) {
-            ps5lm::log_line("arg %s\n", a.c_str());
+        // The keys clients may send: the Settings page's and those in env.txt. In the
+        // environment, because the arguments go to the log.
+        static const char *      given = std::getenv("LLAMA_API_KEY");
+        static const std::string from_env = given ? given : "";
+        const std::string        keys = settings.api_key + (settings.api_key.empty() || from_env.empty() ? "" : ",") + from_env;
+        if (keys.empty()) {
+            unsetenv("LLAMA_API_KEY");
+        } else {
+            setenv("LLAMA_API_KEY", keys.c_str(), 1);
+            ps5lm::log_line("the API asks for a key\n");
+        }
+        set_server_key(kPort, own_api_key(settings, args, from_env));
+        for (size_t i = 0; i < args.size(); ++i) {
+            const std::string pair = i > 0 ? args[i - 1] + " " + args[i] : args[i];
+            ps5lm::log_line("arg %s\n", redact_secrets(pair) == pair ? args[i].c_str() : "[removed]");
         }
         g_server_args = args;
         g_server_rc = -1;
@@ -1032,7 +1060,7 @@ int main(int, char **) {
         if (known) {
             setenv(name.c_str(), line.c_str() + eq + 1, 1);
         }
-        ps5lm::log_line("env %s%s\n", line.c_str(), known ? "" : " (ignored)");
+        ps5lm::log_line("env %s%s\n", redact_secrets(line).c_str(), known ? "" : " (ignored)");
     }
     mkdir(g_files.models.c_str(), 0777);
     ps5lm::log_line("start\n");
@@ -1587,6 +1615,15 @@ int main(int, char **) {
     bool     trim_on = ps5lm::heap_can_trim(), memory_each = false, warmup_started = false;
     uint64_t trim_seen = 0, warm_in = 0, warm_out = 0;  // warm_*: the vision warm-up's tokens
     int64_t  trim_due = 0, last_trim = last, last_figures = last;
+    // PS5LM_BUSY_FPS (env.txt): draw this many times a second while the model answers
+    // and nobody touches a button, to leave the GPU to it. Off unless set; the loop
+    // itself keeps its 60 Hz pace, which the counts of `n` below rely on.
+    const char *  busy_env   = getenv("PS5LM_BUSY_FPS");
+    const int64_t busy_every = busy_env && atoi(busy_env) > 0 ? 1000000 / std::min(60, atoi(busy_env)) : 0;
+    int64_t       last_draw = 0, last_touch = last;
+    if (busy_every > 0) {
+        ps5lm::log_line("drawing every %lld ms while the model answers (PS5LM_BUSY_FPS)\n", (long long) busy_every / 1000);
+    }
     for (uint64_t n = 0;; ++n) {
         const int64_t now = hui::sys::monotonic_us();
         const float dt = n == 0 ? 1.0f / 60.0f : std::min(0.05f, (float) (now - last) / 1e6f);
@@ -1598,6 +1635,9 @@ int main(int, char **) {
                                 pad_in.stick_x != 0.0f || pad_in.stick_y != 0.0f;
         const UsbFrame usb = screen_up ? usb_input.poll((uint64_t) now, dash.wants_text_input(), pad_active) : UsbFrame{};
         const hui::InputFrame input = merge_input(pad_in, usb.actions);
+        if (pad_active || usb.keyboard_activity || usb.mouse_active) {
+            last_touch = now;
+        }
         Live live = stats.snapshot();
         if (g_server_rc >= 0 && live.state != ServerState::failed && live.state != ServerState::no_model) {
             stats.set_state(ServerState::failed);
@@ -1993,6 +2033,14 @@ int main(int, char **) {
             // reads every model's header, seconds with a USB drive.
             const Settings was = models.settings;
             models.settings = dash.settings();
+            if (models.settings.api_key == kMakeApiKey) {
+                models.settings.api_key = make_api_key();
+                if (models.settings.api_key.empty()) {
+                    models.settings.api_key = was.api_key;
+                    notify("PS5LM: the console gave no random numbers for a new API key");
+                }
+                dash.set_settings(models.settings);
+            }
             save_settings(g_files.settings.c_str(), models.settings);
             if (models.settings.disk_cache == "off" && models.running.empty()) {
                 clear_prompt_cache_dir();
@@ -2012,14 +2060,17 @@ int main(int, char **) {
                 market.replan(models.settings, models.budget_gib);
             }
             ps5lm::log_line("settings saved\n");
-            // The server reads LLAMA_INTROSPECT only when it starts: restart with the
+            // The server reads LLAMA_INTROSPECT and its keys only when it starts: restart with the
             // same model, so that the switch never says something the server does not do.
-            if (was.introspect != models.settings.introspect && !models.running.empty() && restart_at == 0) {
+            const bool new_key = was.api_key != models.settings.api_key;
+            if ((new_key || was.introspect != models.settings.introspect) && !models.running.empty() && restart_at == 0) {
                 std::ofstream(g_files.choice) << models.running << "\n";
-                ps5lm::log_line("restarting %s with the introspection API %s\n", models.running.c_str(),
-                            models.settings.introspect ? "on" : "off");
-                dash.set_busy(std::string(models.settings.introspect ? "Opening" : "Closing") + " the logits and activations API",
-                              "The app restarts with " + base_name(models.running));
+                std::string what = std::string(models.settings.introspect ? "Opening" : "Closing") + " the logits and activations API";
+                if (new_key) {
+                    what = models.settings.api_key.empty() ? "Turning the API key off" : "Setting the new API key";
+                }
+                ps5lm::log_line("restarting %s: %s\n", models.running.c_str(), what.c_str());
+                dash.set_busy(what, "The app restarts with " + base_name(models.running));
                 restart_at = n + 3;
             }
         }
@@ -2265,7 +2316,10 @@ int main(int, char **) {
             restart_at = n + 3;  // three frames with the busy screen on the TV first
         }
 
-        if (screen_up) {
+        const bool skip_draw = busy_every > 0 && live.state == ServerState::generating && restart_at == 0 &&
+                               n % 60 != 45 && now - last_touch > 2000000 && now - last_draw < busy_every;
+        if (screen_up && !skip_draw) {
+            last_draw = now;
             render();
             if (n % 60 == 45 && !take_request_file(data_path("screenshot")).empty()) {
                 const bool ok = save_screen(data_path("screen.bmp").c_str(), display.width(), display.height());
@@ -2273,7 +2327,7 @@ int main(int, char **) {
             }
             display.swap();  // paces the loop at the TV's 60 Hz
         } else {
-            sceKernelUsleep(16667);  // the same pace without a screen
+            sceKernelUsleep(16667);  // the same pace without a screen or a new frame
         }
         if (n % 60 == 0) {
             quit_if_asked();

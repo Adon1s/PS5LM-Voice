@@ -125,6 +125,7 @@ If the app cannot write to `/data/PS5LM`:
   R2. Only what you say sends itself, never what you type.
 - **Screen and memory** is the first category in Settings: turn the screen off in place, turn it off and reload the
   model (the memory in one piece), and "Sleep the screen after" (never, 5, 15 or 30 minutes, or 1 hour).
+- Anyone on your network can use the model. To ask for a key, turn on **Settings > Chat > API key**: it makes one and shows it.
 - **Borrow system memory** (Settings > Screen and memory, experimental, off by default) lets a model use up to 512 MB
   of the PS5's own memory, and the app offers to reload the model so it counts. Close the app before rest mode to be
   safe: rest mode with that memory in use has only had one short test, which passed. 768 and 1,024 MB are there too, after

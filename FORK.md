@@ -484,3 +484,13 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   - A file that ends inside its tensor list is told from a whole one (`parse_model_info`): with the first 2 KB of a projector
     there, the guide would have gone on. Checked with real files, cut at six lengths.
   - Host tests: `guide_test.cpp`, `model_plan_voice_test.cpp`. Not tried on the console yet.
+- 2026-12-25 (version `1.1.0`, branch `voice/merge-0.13`): PS5LM v0.13.0 merged. llama.cpp stays at `d2bceda3d`; 11 files conflicted.
+  - The planner: PS5LM now switches a model's built-in draft (MTP) on when it fits. This fork leaves the draft's layers out of
+    the weights, so they count again when it is on, and it needs 0.4 GiB more to spare than PS5LM asks for, since the reserve
+    here is that much smaller. Seven plans of real files (Qwen 3.8 27B, Qwen 3.5 0.8B, Gemma 4 12B and E2B, two budgets) are as
+    before but for `--backend-sampling`, PS5LM's new default; none has room for a draft or a draft.
+  - Two tensors at one offset make the list useless for sizes (`unloaded_tensor_bytes`), as in PS5LM's own test file.
+  - Settings > Chat has a fifth row, the API key. The Home chat and the vision warm-up send it like the app's other requests.
+  - PS5LM now warms the vision encoder itself (`patches/0021`, from this fork, cobanov/PS5LM#111). The app's own warm-up stays
+    until a console has shown that the memory is as good without it.
+  - Not tried on the console yet.

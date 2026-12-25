@@ -112,7 +112,17 @@ int main() {
         const ps5lm::ModelInfo cut =
             ps5lm::read_model_header("Qwen3.8-27B-UD-Q2_K_XL.gguf", head.substr(0, head.size() - 9), file);
         assert(cut.ok && cut.unloaded_bytes == 0);
-        const double less = ps5lm::plan_model(cut, budget).weights_gib - ps5lm::plan_model(q, budget).weights_gib;
+        // They count once the draft is on, since it loads them, and it needs more room to spare here than upstream's.
+        const ps5lm::Plan all = ps5lm::plan_model(cut, budget), drafts = ps5lm::plan_model(q, budget);
+        assert(!all.mtp && drafts.mtp && near(all.weights_gib, drafts.weights_gib));
+        ps5lm::ModelInfo plain = q;
+        plain.has_mtp = false;
+        const double base = ps5lm::plan_model(plain, budget, 8192, "f16", ps5lm::kPromptUbatch).total_gib;
+        const double extra = 2.0 * 4 * 256 * 8192 * 2 / 1073741824.0 + 0.15 + 1000 / 1073741824.0;  // cache, buffers, the layers
+        const auto at = [&](double gib) { return ps5lm::plan_model(q, gib, 8192, "f16", ps5lm::kPromptUbatch); };
+        const ps5lm::Plan off = at(base + extra + 0.39), on = at(base + extra + 0.41);
+        assert(off.fits && !off.mtp && on.fits && on.mtp);
+        const double less = on.weights_gib - off.weights_gib;
         assert(less > 999 / 1073741824.0 && less < 1001 / 1073741824.0);
         assert(c.unloaded_bytes == 0);
     }

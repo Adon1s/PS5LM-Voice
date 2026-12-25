@@ -110,7 +110,7 @@ constexpr int          kMarketChipCount = 7;
 
 // ---- Settings -------------------------------------------------------------------
 
-enum class Setting : int { auto_load, default_model, ctx_cap, kv_type, disk_cache, disk_cache_mib, sounds, tools, introspect, scratch_limit, clear_scratch, download_dir,
+enum class Setting : int { auto_load, default_model, ctx_cap, kv_type, disk_cache, disk_cache_mib, sounds, tools, introspect, scratch_limit, clear_scratch, download_dir, api_key,
                            storage, debug_report, report_kernel_log, screen_off, screen_reload, screen_sleep, system_memory,
                            send_on_release, run_guide };
 
@@ -122,7 +122,7 @@ struct SettingRow {
 
 struct SettingCategory {
     const char * name;
-    SettingRow   rows[4];
+    SettingRow   rows[5];
     int          count;
 };
 
@@ -157,8 +157,9 @@ constexpr SettingCategory kCategories[] = {
           "Your words go to the model after 3 seconds; Circle stops it. Off: R2 sends them" },
         { Setting::tools, "File tools", "The browser chat may read and write files in /data/PS5LM/scratch" },
         { Setting::scratch_limit, "Warn above", "A notification when that folder grows past this" },
-        { Setting::clear_scratch, "Clear the scratch folder", "Deletes everything the chat's tools wrote" } },
-      4 },
+        { Setting::clear_scratch, "Clear the scratch folder", "Deletes everything the chat's tools wrote" },
+        { Setting::api_key, "API key", "The chat page and every client must send it. A change restarts the model" } },
+      5 },
     { "Sound and storage",
       { { Setting::sounds, "Sounds", "Interface sounds on the TV" },
         { Setting::download_dir, "Save downloads to", "Internal storage, or PS5LM/models on an M.2 or USB drive" },
@@ -569,6 +570,7 @@ std::string setting_text(const Settings & s, Setting id, const std::vector<Model
                  : format(s.screen_sleep_min == 1 ? "%.0f minute" : "%.0f minutes", (double) s.screen_sleep_min);
         case Setting::system_memory:
             return s.system_mib == 0 ? std::string("Off") : mb(s.system_mib);
+        case Setting::api_key: return s.api_key.empty() ? "Off" : s.api_key;
         case Setting::download_dir: {
             for (const auto & d : drives) {
                 if (d.models == s.download_dir) {
@@ -704,6 +706,14 @@ std::vector<Choice> choices_of(const Settings & s, Setting id, const std::vector
                            : m > kSystemSafeMib ? "Can freeze the PS5" : "", s.system_mib == m,
                     [m](Settings & v) { v.system_mib = m; });
             }
+            break;
+        case Setting::api_key:
+            add("Off", "Anyone on this network", s.api_key.empty(), [](Settings & v) { v.api_key.clear(); });
+            if (!s.api_key.empty()) {
+                add(s.api_key, "In use", true, [](Settings &) {});
+            }
+            add("Make a new key", s.api_key.empty() ? "" : "The old one stops working", false,
+                [](Settings & v) { v.api_key = kMakeApiKey; });
             break;
         case Setting::download_dir:
             for (const auto & d : drives) {
@@ -3149,8 +3159,11 @@ void Dashboard::draw_api(gfx::DrawList & l) const {
     const std::string base = live_.address.empty() ? std::string("http://<PS5 address>:8081") : "http://" + live_.address;
     put(l, f.regular, "Base address", kLeft, 262, 24, kInk2);
     put(l, f.regular, base + "/v1", kLeft, 316, 44, kInk);
-    put(l, f.regular, "Any device on this network can call it, with any model name: the loaded one answers.", kLeft, 360, 22,
-         kInk3);
+    const std::string & key = settings_.api_key;
+    put(l, f.regular, key.empty() ? "Any device on this network can call it, with any model name: the loaded one answers."
+                                  : "Any model name works, the loaded one answers. Every request needs this API key:",
+         kLeft, 360, 22, kInk3);
+    put(l, f.mono, key, kLeft, 402, 26, kInk);
 
     struct Ep { const char * method; const char * path; const char * about; bool decision; };
     const Ep all[] = {
@@ -3183,6 +3196,9 @@ void Dashboard::draw_api(gfx::DrawList & l) const {
     } else {
         code = { "curl " + base + "/v1/chat/completions \\", "  -H 'Content-Type: application/json' \\", "  -d '{", "    \"messages\": [",
                  "      {\"role\": \"user\",", "       \"content\": \"Hello from my PS5\"}", "    ]", "  }'" };
+    }
+    if (!key.empty()) {
+        code.insert(code.begin() + 1, "  -H 'Authorization: Bearer " + key + "' \\");
     }
     float cy = p.y + 130;
     for (const auto & line : code) {
