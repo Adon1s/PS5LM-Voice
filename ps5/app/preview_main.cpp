@@ -965,6 +965,24 @@ int main(int argc, char ** argv) {
     g_system_total_gib = 0.25;
     step(30, {}, false);
     shot("15-settings-system-env");
+    // 1,024 MB: the warning, then in use.
+    dash.set_system_memory(0, false);
+    g_system_gib = g_system_total_gib = 0;
+    dash.set_settings(settings);
+    step(20, press(A::confirm), false);
+    for (int i = 0; i < 5; ++i) {
+        step(10, nav(D::down), false);
+    }
+    shot("15-settings-system-1024-picker");
+    step(30, press(A::confirm), false);
+    shot("15-settings-system-1024-warning");
+    dash.set_system_next(-1);
+    step(30, press(A::confirm), false);
+    dash.set_system_memory(1024, false);
+    g_system_total_gib = 1;
+    g_system_gib = 880.0 / 1024;
+    step(30, {}, false);
+    shot("15-settings-system-1024-on");
     dash.set_system_memory(0, false);
     g_system_gib = g_system_total_gib = 0;
     dash.set_settings(settings);

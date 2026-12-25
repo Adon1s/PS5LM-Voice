@@ -183,7 +183,6 @@ constexpr const char * kDiskCacheSteps[] = { "off", "auto", "on" };
 constexpr uint32_t     kDiskCacheMibSteps[] = { 2048, 4096, 8192, 16384, 32768 };
 constexpr uint32_t     kScratchSteps[] = { 1, 2, 5, 10, 20 };
 constexpr uint32_t     kSleepSteps[] = { 0, 5, 15, 30, 60 };  // PS5LM Lean: minutes, 0 never
-constexpr uint32_t     kSystemSteps[] = { 0, 128, 256, 512 };  // PS5LM Voice: MiB of the system's memory, 0 off
 
 constexpr int   kLogLines = 20;
 constexpr float kLogLineH = 29.0f;
@@ -212,6 +211,7 @@ std::string thousands(uint64_t v) {
 
 // Sizes as the console's own screens give them: binary gigabytes, called GB.
 std::string gb(double gib) { return format("%.1f GB", gib); }
+std::string mb(double mib) { return thousands((uint64_t) std::llround(std::max(0.0, mib))) + " MB"; }
 std::string gb_text(std::string s) {
     for (size_t at = s.find("GiB"); at != std::string::npos; at = s.find("GiB", at)) {
         s.replace(at, 3, "GB");
@@ -568,7 +568,7 @@ std::string setting_text(const Settings & s, Setting id, const std::vector<Model
                  : s.screen_sleep_min == 60 ? std::string("1 hour")
                  : format(s.screen_sleep_min == 1 ? "%.0f minute" : "%.0f minutes", (double) s.screen_sleep_min);
         case Setting::system_memory:
-            return s.system_mib == 0 ? std::string("Off") : format("%.0f MB", (double) s.system_mib);
+            return s.system_mib == 0 ? std::string("Off") : mb(s.system_mib);
         case Setting::download_dir: {
             for (const auto & d : drives) {
                 if (d.models == s.download_dir) {
@@ -700,7 +700,8 @@ std::vector<Choice> choices_of(const Settings & s, Setting id, const std::vector
                 Settings shown = s;
                 shown.system_mib = m;
                 add(setting_text(shown, Setting::system_memory, models, drives),
-                    m == 0 ? "The app's own memory only" : m == 512 ? "The most tested" : "", s.system_mib == m,
+                    m == 0 ? "The app's own memory only" : m == kSystemSafeMib ? "Tested with menus open"
+                           : m > kSystemSafeMib ? "Can freeze the PS5" : "", s.system_mib == m,
                     [m](Settings & v) { v.system_mib = m; });
             }
             break;
@@ -861,7 +862,7 @@ void Dashboard::update(const hui::InputFrame & raw, float dt, ui::Feedback & fee
             feedback.play(Cue::modal_open);
         }
     }
-    const bool dialog = market_confirm_ || market_space_ || picker_ || report_dialog_ || storage_dialog_ || reload_dialog_;
+    const bool dialog = market_confirm_ || market_space_ || picker_ || report_dialog_ || storage_dialog_ || borrow_question();
     hui::InputFrame input = busy() ? none : raw;  // busy: the screen says so, buttons wait
     age_ += dt;
     clock_ += dt;
@@ -1519,6 +1520,20 @@ void Dashboard::update_settings(const hui::InputFrame & input, ui::Feedback & fe
         update_picker(input, feedback);
         return;
     }
+    // PS5LM Voice: more than the PS5 can always spare: only once the warning is accepted.
+    if (borrow_warning_ != 0) {
+        if (input.is_pressed(Action::confirm)) {
+            settings_.system_mib = borrow_warning_;
+            borrow_warning_ = 0;
+            request_ = { Request::settings, "" };
+            ask_reload_ = true;
+            feedback.play(Cue::select);
+        } else if (input.is_pressed(Action::back)) {
+            borrow_warning_ = 0;
+            feedback.play(Cue::modal_close);
+        }
+        return;
+    }
     // PS5LM Voice: the new amount to borrow counts once the model loads again.
     if (reload_dialog_) {
         if (input.is_pressed(Action::confirm) && reloads()) {
@@ -1627,11 +1642,17 @@ void Dashboard::update_picker(const hui::InputFrame & input, ui::Feedback & feed
     const auto all = choices_of(settings_, kCategories[setting_category_].rows[setting_row_].id, live_.models, live_.drives);
     picker_cursor_ = std::clamp(picker_cursor_, 0, std::max(0, (int) all.size() - 1));
     walk(input, picker_cursor_, (int) all.size(), feedback);
-    if (input.is_pressed(Action::confirm) && !all.empty()) {
+    const bool borrow = kCategories[setting_category_].rows[setting_row_].id == Setting::system_memory;  // PS5LM Voice
+    if (input.is_pressed(Action::confirm) && borrow && !all.empty() &&
+        all[(size_t) picker_cursor_].value.system_mib > std::max(kSystemSafeMib, settings_.system_mib)) {
+        borrow_warning_ = all[(size_t) picker_cursor_].value.system_mib;
+        picker_ = false;
+        feedback.play(Cue::modal_open);
+    } else if (input.is_pressed(Action::confirm) && !all.empty()) {
         settings_ = all[(size_t) picker_cursor_].value;
         request_ = { Request::settings, "" };
         picker_ = false;
-        ask_reload_ = kCategories[setting_category_].rows[setting_row_].id == Setting::system_memory;  // PS5LM Voice
+        ask_reload_ = borrow;
         feedback.play(Cue::select);
     } else if (input.is_pressed(Action::back)) {
         picker_ = false;
@@ -1760,7 +1781,7 @@ void Dashboard::draw_dock(gfx::DrawList & l) const {
 }
 
 std::vector<Dashboard::ActionHint> Dashboard::current_hints() const {
-    if (market_confirm_ || market_space_ || report_dialog_ || storage_dialog_ || reload_dialog_ || prompt_.visible() ||
+    if (market_confirm_ || market_space_ || report_dialog_ || storage_dialog_ || borrow_question() || prompt_.visible() ||
         screen_ask_ != ScreenAsk::none) {
         return {};  // the dialog has its own
     }
@@ -3322,9 +3343,12 @@ void Dashboard::draw_settings(gfx::DrawList & l) const {
             help = "Frees " + screen_mb() + " for the model. Hold Triangle for 2 seconds to bring it back";
         }
         // PS5LM Voice: what the model may borrow now, when that is not what the row says.
+        bool risky = false;
         if (r.id == Setting::system_memory) {
-            const std::string now = system_now_mib_ > 0 ? format("%.0f MB", (double) system_now_mib_) : std::string("off");
-            const std::string rest = ". Close the app before rest mode";
+            const std::string now = system_now_mib_ > 0 ? mb(system_now_mib_) : std::string("off");
+            const uint32_t    most = std::max(settings_.system_mib, (uint32_t) std::max(0, system_now_mib_));
+            risky = most > kSystemSafeMib;
+            const std::string rest = risky ? ". Opening the PS5's menus can freeze it" : ". Close the app before rest mode";
             if (system_from_env_) {
                 help = "Now " + now + ", from PS5LM_SYSTEM_MIB in env.txt, which wins over this row";
             } else if ((int) settings_.system_mib != system_now_mib_) {
@@ -3335,7 +3359,7 @@ void Dashboard::draw_settings(gfx::DrawList & l) const {
             }
         }
         put(l, f.regular, f.regular.font->fit(help, 20, kRight - kListX - 340),
-             kListX + 28, y + 66, 20, status && report_status_.rfind("Failed", 0) == 0 ? kRed : status ? kInk2 : kInk3);
+             kListX + 28, y + 66, 20, risky || (status && report_status_.rfind("Failed", 0) == 0) ? kRed : status ? kInk2 : kInk3);
         const float cy = y + kRowH * 0.5f;
         if (r.id == Setting::screen_off) {
             // PS5LM Lean: which mode it is in, and what it costs.
@@ -3472,6 +3496,10 @@ void Dashboard::draw_dialogs(gfx::DrawList & l) const {
         draw_report_dialog(l);
         return;
     }
+    if (page_ == kSettingsPage && borrow_warning_ != 0) {
+        draw_borrow_warning(l);
+        return;
+    }
     if (page_ == kSettingsPage && reload_dialog_) {
         draw_reload_dialog(l);
         return;
@@ -3574,6 +3602,8 @@ namespace {
 constexpr Rect kReloadSheet{ 960 - 480, 540 - 195, 960, 390 };
 const ui::Hint kReloadHints[] = { { ui::Button::circle, "Later" }, { ui::Button::cross, "Reload now" } };
 const ui::Hint kNoReloadHints[] = { { ui::Button::circle, "OK" } };
+constexpr Rect kBorrowSheet{ 960 - 520, 540 - 235, 1040, 470 };
+const ui::Hint kBorrowHints[] = { { ui::Button::circle, "Cancel" }, { ui::Button::cross, "Use it anyway" } };
 }  // namespace
 
 const ModelRow * Dashboard::reloads() const {
@@ -3583,6 +3613,31 @@ const ModelRow * Dashboard::reloads() const {
         }
     }
     return nullptr;
+}
+
+// PS5LM Voice: what an idle PS5 can spare is about 1,024 MB, and its menus and Remote Play need about 310 of that.
+void Dashboard::draw_borrow_warning(gfx::DrawList & l) const {
+    const ui::Fonts & f = fonts_;
+    const Rect & r = kBorrowSheet;
+    sheet(l, r);
+    put(l, f.semibold, "Borrow " + mb(borrow_warning_) + "? It can freeze the PS5", r.x + 56, r.y + 86, 34, kRed);
+    float y = r.y + 140;
+    const auto para = [&](const std::string & text, Color c) {
+        for (const auto & line : wrap(f.regular, text, 24, r.w - 112)) {
+            put(l, f.regular, line, r.x + 56, y, 24, c);
+            y += 36;
+        }
+        y += 14;
+    };
+    para("The PS5 needs part of this memory for its own menus and for Remote Play. If you open them while a large model "
+         "runs, the PS5 can get very slow or freeze.", kInk);
+    para("After a freeze you have to restart it, and jailbreak it again.", kInk);
+    para(mb(kSystemSafeMib) + " is the most that was tested with the menus open.", kInk2);
+    ui::HintLayout layout;
+    layout.size = 32;
+    layout.text_size = 22;
+    layout.cy = r.y + r.h - 56;
+    draw_action_hints(l, kBorrowHints, 2, r.x + r.w - 56, layout);
 }
 
 void Dashboard::draw_reload_dialog(gfx::DrawList & l) const {
@@ -3718,7 +3773,7 @@ void Dashboard::begin_guide(bool first) {
 // Only when no other question, list or keyboard is open, and nobody is talking.
 bool Dashboard::offering() const {
     return !guide_.covers() && !market_confirm_ && !market_space_ && !picker_ && !report_dialog_ && !storage_dialog_ &&
-           !reload_dialog_ &&
+           !borrow_question() &&
            !prompt_.visible() && !talking_ && screen_ask_ == ScreenAsk::none && guide_.offers(guide_world());
 }
 
@@ -4227,7 +4282,7 @@ std::string Dashboard::memory_note() const {
             return next + (live_.model_label.empty() ? " after the next load" : " after a reload");
         }
     }
-    return now.may_borrow * 1024.0 < 0.5 ? std::string() : format("with %.0f MB extra", now.may_borrow * 1024.0);
+    return now.may_borrow * 1024.0 < 0.5 ? std::string() : "with " + mb(now.may_borrow * 1024.0) + " extra";
 }
 
 // One bar: what the model (and the app) holds, the screen's share in blue,
@@ -4272,7 +4327,7 @@ void Dashboard::draw_memory(gfx::DrawList & l, float x, float y, float w) const 
         // Without a limit once the system runs short: what it has is all it gets.
         const bool more = now.may_borrow - now.borrowed > 0.5 / 1024;
         key(kInk.with_alpha(0.4f), format("Borrowed %.0f", lent * 1024.0) +
-                                       (more ? format(" of %.0f MB", now.may_borrow * 1024.0) : std::string(" MB")), kInk2);
+                                       (more ? " of " + mb(now.may_borrow * 1024.0) : std::string(" MB")), kInk2);
     }
     key(kBlue, "Screen " + format("%.0f MB", std::round(screen_.cost_gib * 1024.0 / 10.0) * 10.0), kInk);
     key(kHair, "Free " + gb(free), kInk2);
@@ -4762,17 +4817,19 @@ void Dashboard::handle_pointer(const PointerInput & pointer, hui::InputFrame * i
         return;
     }
 
-    if (page_ == kSettingsPage && reload_dialog_) {  // PS5LM Voice
+    if (page_ == kSettingsPage && borrow_question()) {  // PS5LM Voice
         if (!pointer.left_pressed) {
             return;
         }
-        const Rect & r = kReloadSheet;
+        const bool   warns = borrow_warning_ != 0;
+        const Rect & r = warns ? kBorrowSheet : kReloadSheet;
         ui::HintLayout layout;
         layout.size      = 32.0f;
         layout.text_size = 22.0f;
         layout.cy        = r.y + r.h - 56.0f;
         const bool can = reloads() != nullptr;
-        const int  hit = hit_action_hints(px, py, can ? kReloadHints : kNoReloadHints, can ? 2 : 1, r.x + r.w - 56.0f, layout);
+        const int  hit = hit_action_hints(px, py, warns ? kBorrowHints : can ? kReloadHints : kNoReloadHints, warns || can ? 2 : 1,
+                                          r.x + r.w - 56.0f, layout);
         if (hit == 0 || !in_rect(px, py, r)) press(Action::back);
         else if (hit == 1) press(Action::confirm);
         return;

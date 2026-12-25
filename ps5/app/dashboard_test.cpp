@@ -9,6 +9,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 using namespace ps5lm;
 using hui::Action;
@@ -596,6 +597,54 @@ void borrowing_asks_only_when_it_helps() {
     }
 }
 
+// More than the PS5 can always spare: nothing changes before the warning is accepted.
+void borrowing_a_lot_warns_first() {
+    for (const auto & [steps, mib] : { std::pair{ 4, 768 }, std::pair{ 5, 1024 } }) {
+        Tv tv;
+        tv.live.pool_gib = 12.25;
+        to_borrow_row(tv);
+        const auto pick = [&, n = steps] {
+            tv.press(Action::confirm);
+            for (int i = 0; i < n; ++i) {
+                tv.nav(hui::Direction::down);
+            }
+            tv.press(Action::confirm);
+        };
+        pick();
+        tv.run(0.1f);
+        assert(tv.dash.warns_borrow() && !tv.dash.asks_reload());
+        assert(tv.count(R::settings) == 0 && tv.dash.settings().system_mib == 0);
+        tv.press(Action::page_next);  // the warning takes every button
+        assert(tv.dash.page() == Dashboard::kSettingsPage && tv.dash.warns_borrow());
+        tv.press(Action::back);
+        tv.run(0.1f);
+        assert(!tv.dash.warns_borrow() && !tv.dash.asks_reload() && tv.count(R::settings) == 0);
+        assert(tv.dash.settings().system_mib == 0);
+        pick();
+        tv.press(Action::confirm);  // use it anyway
+        assert(tv.count(R::settings) == 1 && tv.dash.settings().system_mib == (uint32_t) mib);
+        tv.dash.set_system_next(mib);
+        tv.frame();
+        assert(!tv.dash.warns_borrow() && tv.dash.asks_reload());
+        tv.press(Action::confirm);
+        assert(tv.count(R::reload) == 1);
+    }
+    // Up to 512 and back down from more: no warning. The same again, already accepted: only the reload.
+    Tv tv;
+    Settings s;
+    s.system_mib = 1024;
+    tv.dash.set_settings(s);
+    to_borrow_row(tv);
+    choose_borrow(tv, 0, 1024);
+    assert(!tv.dash.warns_borrow() && tv.dash.asks_reload());
+    tv.press(Action::back);
+    tv.press(Action::confirm);
+    tv.nav(hui::Direction::up);
+    tv.nav(hui::Direction::up);
+    tv.press(Action::confirm);
+    assert(!tv.dash.warns_borrow() && tv.dash.settings().system_mib == 512);
+}
+
 }  // namespace
 
 int main() {
@@ -620,6 +669,7 @@ int main() {
     memory_total();
     borrowing_offers_a_reload();
     borrowing_asks_only_when_it_helps();
+    borrowing_a_lot_warns_first();
     std::puts("dashboard_test: ok");
     return 0;
 }

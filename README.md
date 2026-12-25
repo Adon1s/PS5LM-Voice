@@ -126,8 +126,9 @@ If the app cannot write to `/data/PS5LM`:
 - **Screen and memory** is the first category in Settings: turn the screen off in place, turn it off and reload the
   model (the memory in one piece), and "Sleep the screen after" (never, 5, 15 or 30 minutes, or 1 hour).
 - **Borrow system memory** (Settings > Screen and memory, experimental, off by default) lets a model use up to 512 MB
-  of the PS5's own memory, from the next time a model loads. Close the app before rest mode to be safe: rest
-  mode with that memory in use has only had one short test, which passed.
+  of the PS5's own memory, and the app offers to reload the model so it counts. Close the app before rest mode to be
+  safe: rest mode with that memory in use has only had one short test, which passed. 768 and 1,024 MB are there too, after
+  a warning: **the PS5 can freeze** when its menus or Remote Play need that memory, and a restart ends the jailbreak.
 - The speech model loads on the first L2 press (152 MB) and unloads after 10 idle minutes or when the screen goes.
   A `ggml-base.en-q5_1.bin` in `/data/PS5LM/whisper/` is used instead of the one in the app.
 - Other devices use the console exactly as with PS5LM: point an OpenAI or Anthropic client at

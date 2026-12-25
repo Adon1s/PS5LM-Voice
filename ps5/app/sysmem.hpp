@@ -20,7 +20,9 @@ namespace ps5lm {
 
 // ---- for the model ----------------------------------------------------------------------------------------------------
 
-constexpr int kSystemMibMax  = 512;    // the most PS5LM_SYSTEM_MIB gives; more has not been tried on a console
+constexpr int kSystemMibMax  = 1024;   // the most PS5LM_SYSTEM_MIB gives: what an idle PS5 spared before it swapped, in
+                                       // one test (12.40, 2026-12-23). Its menus and Remote Play need about 310 of it, so
+                                       // above 512 (kSystemSafeMib, settings.hpp) Settings warns first
 constexpr int kSystemKeepMib = 768;    // what the app's own pool keeps free, in one block, for the app's heap
 
 struct SystemSetting {

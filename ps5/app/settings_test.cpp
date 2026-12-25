@@ -149,11 +149,11 @@ int main() {
 
     // 8. PS5LM Voice: system memory is off by default and only one of the row's choices.
     assert(defaults.system_mib == 0);
-    for (const uint32_t mib : { 0u, 128u, 256u, 512u }) {
+    for (const uint32_t mib : { 0u, 128u, 256u, 512u, 768u, 1024u }) {
         std::ofstream(path) << "{ \"system_mib\": " << mib << " }";
         assert(ps5lm::load_settings(path.c_str()).system_mib == mib);
     }
-    for (const char * bad : { "64", "300", "1024", "-128", "\"512\"", "512.5", "true", "null", "4294967296" }) {
+    for (const char * bad : { "64", "300", "1025", "2048", "-128", "\"512\"", "512.5", "true", "null", "4294967296" }) {
         std::ofstream(path) << "{ \"system_mib\": " << bad << " }";
         assert(ps5lm::load_settings(path.c_str()).system_mib == 0);
     }

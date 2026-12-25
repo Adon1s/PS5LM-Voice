@@ -40,6 +40,8 @@ PS5LM's.
   memory (Settings > Borrow system memory): 12.8 GB with 512 MB, not 12.3, and says "with 512 MB extra". A change there
   counts once the model loads again, so the app offers to do that right away; later, a note says what the total will be.
   If the PS5 runs short and lends no more, the total goes down to what the model has.
+- Settings > Borrow system memory goes up to 1,024 MB (13.3 GB in all). Above 512 MB the app warns first: the PS5 can
+  freeze when its menus or Remote Play need that memory.
 
 ## [Unreleased]
 

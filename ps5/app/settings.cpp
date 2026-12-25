@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "settings.hpp"
 
+#include <iterator>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -91,7 +92,7 @@ Settings load_settings(const char * path) {
         s.download_dir = defaults.download_dir;
     }
     // PS5LM Voice: only the row's own choices; anything else borrows nothing.
-    if (s.system_mib != 0 && s.system_mib != 128 && s.system_mib != 256 && s.system_mib != 512) {
+    if (std::find(std::begin(kSystemSteps), std::end(kSystemSteps), s.system_mib) == std::end(kSystemSteps)) {
         s.system_mib = defaults.system_mib;
     }
     return s;

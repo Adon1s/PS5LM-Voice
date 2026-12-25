@@ -61,14 +61,16 @@ int main() {
     CHECK(sysmem_next_step(SysmemSpec{ 512, 64, 0, 0 }, kSysmemBlindCap, 64) == 0);
     CHECK(sysmem_next_step(SysmemSpec{ 100, 64, 0, 0 }, 100, 64) == 0);  // no step past the request
 
-    // For the model: off unless env.txt gives a number, at most 512, and a wrong value is said and not used.
+    // For the model: off unless env.txt gives a number, at most 1,024, and a wrong value is said and not used.
     CHECK(system_setting(nullptr, nullptr).mib == 0 && system_setting(nullptr, nullptr).note.empty());
     CHECK(system_setting("", "").mib == 0 && system_setting("", "").keep == kSystemKeepMib && system_setting("", "").note.empty());
     CHECK(system_setting("0", nullptr).mib == 0 && system_setting("0", nullptr).note.empty());
     CHECK(system_setting("128", nullptr).mib == 128 && system_setting("128", nullptr).keep == kSystemKeepMib);
     CHECK(system_setting("512", "0").mib == 512 && system_setting("512", "0").keep == 0 && system_setting("512", "0").note.empty());
     CHECK(system_setting("128", "99999").keep == 99999);
-    CHECK(system_setting("513", nullptr).mib == kSystemMibMax && !system_setting("513", nullptr).note.empty());
+    CHECK(system_setting("1024", nullptr).mib == 1024 && system_setting("1024", nullptr).note.empty());
+    CHECK(system_setting("1025", nullptr).mib == kSystemMibMax && !system_setting("1025", nullptr).note.empty());
+    CHECK(system_setting(nullptr, nullptr, 1024).mib == 1024 && sysmem_cap(SysmemSpec{ 1024, 16, 0, 0 }, start) == 1024);
     for (const char * bad : { "-1", "on", "128 ", " 128", "128MiB", "0x80", "1.5", "1000000" }) {
         CHECK(system_setting(bad, nullptr).mib == 0 && !system_setting(bad, nullptr).note.empty());
         CHECK(system_setting("128", bad).mib == 128 && system_setting("128", bad).keep == kSystemKeepMib);
@@ -88,7 +90,8 @@ int main() {
     CHECK(sysmem_total(512, true, 402) == 402 && sysmem_total(512, true, 0) == 0);
     // Pieces that fit there, as few as can be.
     CHECK(system_piece_mib(0) == 0 && system_piece_mib(16) == 64 && system_piece_mib(128) == 128);
-    CHECK(system_piece_mib(256) == 256 && system_piece_mib(300) == 256 && system_piece_mib(512) == 256);
+    CHECK(system_piece_mib(256) == 256 && system_piece_mib(300) == 256 && system_piece_mib(512) == 256 &&
+          system_piece_mib(1024) == 256);
     // While it serves only the swap counts: the app's own flexible pool is not looked at (its heap draws on it).
     CHECK(sysmem_stop({ -1, -1, 10395 }, { -1, 700, 10395 }, 0).empty());
     CHECK(!sysmem_stop({ -1, -1, 10395 }, { -1, 700, 10395 - 129 }, 0).empty());

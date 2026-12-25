@@ -85,6 +85,7 @@ class Dashboard {
     void set_system_next(int mib) { system_next_mib_ = mib; }
     std::string memory_note() const;  // beside "Memory": "12.8 GB after a reload", "with 512 MB extra", or empty
     bool asks_reload() const { return reload_dialog_; }
+    bool warns_borrow() const { return borrow_warning_ != 0; }
     const Settings & settings() const { return settings_; }
     void set_logs(std::vector<std::string> app, std::vector<std::string> llama);
     bool wants_logs() const;  // the logs are on screen: keep them fresh
@@ -208,6 +209,8 @@ class Dashboard {
     void draw_dialogs(hui::gfx::DrawList & list) const;
     void draw_report_dialog(hui::gfx::DrawList & list) const;
     void draw_reload_dialog(hui::gfx::DrawList & list) const;
+    void draw_borrow_warning(hui::gfx::DrawList & list) const;
+    bool borrow_question() const { return reload_dialog_ || borrow_warning_ != 0; }
     const ModelRow * reloads() const;  // the running model, when it still fits with what the next load gets
     void draw_storage_dialog(hui::gfx::DrawList & list) const;
     void update_storage_dialog(const hui::InputFrame & input, hui::ui::Feedback & feedback);
@@ -321,6 +324,7 @@ class Dashboard {
     bool  full_storage_ = true;     // /data is open to the app
     int   system_now_mib_ = 0;      // PS5LM Voice: set_system_memory()
     int   system_next_mib_ = -1;    // PS5LM Voice: set_system_next()
+    uint32_t borrow_warning_ = 0;   // PS5LM Voice: this much may freeze the PS5: not saved until it is accepted
     bool  ask_reload_ = false;      // PS5LM Voice: an amount to borrow was just chosen
     bool  reload_dialog_ = false;   // ... and only counts once the model loads again: now, or later
     bool  system_from_env_ = false;

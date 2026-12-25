@@ -1409,10 +1409,10 @@ int main(int, char **) {
         ps5lm::system_memory_begin(system_memory);
         models.budget_gib += ps5lm::system_memory_limit_mib() / 1024.0;
         if (const int mib = ps5lm::system_memory_limit_mib(); mib > 0) {
-            char text[160];
-            std::snprintf(text, sizeof(text),
-                          "PS5LM Voice: the model may borrow up to %d MB of the PS5's memory. Close the app before rest mode",
-                          mib);
+            char text[200];
+            std::snprintf(text, sizeof(text), "PS5LM Voice: the model may borrow up to %d MB of the PS5's memory. %s", mib,
+                          mib > (int) kSystemSafeMib ? "Opening the PS5's menus can freeze it. Close the app before rest mode"
+                                                     : "Close the app before rest mode");
             notify(text);
         }
 
@@ -1632,7 +1632,8 @@ int main(int, char **) {
         was_serving = serving;
         // PS5LM Voice: the system's memory, once a second: no more for the model when the system runs short.
         if (n % 60 == 30 && !ps5lm::system_memory_watch().empty()) {
-            notify("PS5LM Voice: the system is short of memory, so the model takes no more of it");
+            notify("PS5LM Voice: the PS5 is short of memory, so the model takes no more of it. Close the PS5's menus, or borrow "
+                   "less in Settings");
         }
         // Once a second while a model loads, where the memory goes (PS5LM
         // Lean). No device figures: asking ggml from this thread mid-load may
