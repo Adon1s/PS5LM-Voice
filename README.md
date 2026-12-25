@@ -150,7 +150,7 @@ If the app cannot write to `/data/PS5LM`:
 
 ## The rest of PS5LM
 
-Everything from PS5LM v0.12.0 is here: USB keyboard, mouse and HDMI-CEC TV remote input, decision models through
+Everything from PS5LM v0.13.0 is here: USB keyboard, mouse and HDMI-CEC TV remote input, decision models through
 `/v1/systemone`, Ternary Bonsai 2, the opt-in
 `/v1/introspect` endpoint ([docs/INTROSPECTION.md](docs/INTROSPECTION.md)), the experimental multi-console
 [fleet](docs/FLEET.md) and the Console page. PS5LM's [README](https://github.com/cobanov/PS5LM#readme) describes them.
