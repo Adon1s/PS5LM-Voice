@@ -5,6 +5,18 @@ Versions follow [semver](https://semver.org). The app's version is set in
 `v<version>` and ships `ps5lm-app-v<version>.zip` (see `scripts/release-app.sh`).
 v0.1.x are the upstream payload releases by cobanov.
 
+## [1.0.1] - PS5LM Voice
+
+Three fixes from PS5LM 0.13.0, by Mert Cobanov. The app is still built on 0.12.0.
+
+### Fixed
+- **Gemma 4 E4B and E2B load again.** The app ended while it loaded one of them: their graph needs the attention mask in
+  the console's normal memory, and PS5LM makes it on the GPU. Gemma 4 12B was not affected.
+- **Other websites cannot use the console from your browser.** With the file tools off, any page could send chats and read
+  the answers. With them on, a page could still get in, file tools included, by pointing its own name at the console's
+  address. The console now answers browsers only from its own page, and only under its IP address or a local name (`ps5`,
+  `.local`, `.lan`, `.home.arpa`, `.ts.net` and similar). `LLAMA_ARG_CORS_ORIGINS` in `env.txt` lets another address in.
+
 ## [1.0.0] - PS5LM Voice
 
 PS5LM Voice has versions of its own from here on. 1.0.0 is built on PS5LM 0.12.0;

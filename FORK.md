@@ -447,3 +447,14 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     note on Home, and choosing 512 MB again asked again.
   - Not seen on the console: the total going down when the system runs short, the question for a model that would no longer
     fit, and a reload without `app-args.txt`.
+- 2026-12-25: **PS5LM Voice 1.0 released**, [voice-v1.0.0](https://github.com/Adon1s/PS5LM-Voice/releases/tag/voice-v1.0.0),
+  from `a34a3f3`.
+- 2026-12-25 (version `1.0.1`, branch `voice/fix-gemma`): three fixes from PS5LM 0.13.0, by Mert Cobanov. The rest of 0.13.0 is
+  not merged yet.
+  - `95ce915`: `patches/0012` keeps the attention mask on the host for Gemma 4. llama.cpp drops tokens before the layers that
+    share a cache (E2B and E4B have them, the 12B does not) and copies their mask rows on the host, so with the mask on the
+    GPU the app ended at `gemma4.cpp:643` while the model loaded. Seen on the console with Gemma 4 E2B on 1.0.
+  - `31e9438`: the app always asks llama-server to answer browsers from its own page only. Before, that held only with the
+    file tools on.
+  - `4da5188` and `c89c348` (`patches/0109`, as in 0.13.0): a request under a public domain name is refused. A page whose name points at the console's
+    address passed as the server's own and could use the file tools, which are on by default.
