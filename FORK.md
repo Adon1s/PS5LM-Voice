@@ -434,4 +434,9 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   - A changed setting is not in the total before a load, since the running model cannot use it: "12.8 GB after the next
     load" in Settings, "Next load: 12.8 GB" on Home.
   - Once the system runs short, the limit is what the model has (`sysmem_total`), and the total goes down with it.
-  - Host tests: `dashboard_test.cpp` and `sysmem_test.cpp`. Not tried on the console yet.
+  - Host tests: `dashboard_test.cpp` and `sysmem_test.cpp`.
+  - Checked on the console, firmware 12.40 (build `7e2f139`, 2026-12-24), Q2_K_XL with images at 8k. Off: 12.3 GB, 1,118 /
+    1,144 MiB free when ready, as before. 512 MB chosen: still 12.3, with the note on Home and in Settings. Loaded with it:
+    12.8 GB on Home, Settings and the Console page, 6 MiB borrowed after the warm-up. Off again: the note says 12.3, and so
+    does the total after the next start.
+  - Not seen on the console: the total going down when the system runs short.
