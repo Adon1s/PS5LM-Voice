@@ -442,5 +442,8 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     at 8k. Off: 12.3 GB, 1,118 / 1,144 MiB free when ready, as before. 512 MB chosen: still 12.3, with the note on Home and
     in Settings. Loaded with it: 12.8 GB on Home, Settings and the Console page, 6 MiB borrowed after the warm-up. Off
     again: the note says 12.3, and so does the total after the next start.
-  - Not seen on the console: the total going down when the system runs short, and the question about the reload, which
-    came after that build.
+  - The question, checked on the console the next day (build `ea4baa6`): "Reload now" from 512 MB to off and back, 20 to 22 s
+    until the server answered again, 12.8 to 12.3 GB and back, `app-args.txt` in place and unchanged. "Later" left the
+    note on Home, and choosing 512 MB again asked again.
+  - Not seen on the console: the total going down when the system runs short, the question for a model that would no longer
+    fit, and a reload without `app-args.txt`.
