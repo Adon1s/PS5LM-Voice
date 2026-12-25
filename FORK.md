@@ -463,7 +463,9 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     (QAT Q4_0) ran on 1.0 already: 38 tok/s. A request under the name `evil.example`: 200 on 1.0, 403 now; by the IP address
     and as `ps5.local` 200 as before. Q2_K_XL has as much free as before when ready.
   - Not tried on the console: another website with the file tools off, and a name let in through `LLAMA_ARG_CORS_ORIGINS`.
-- 2026-12-25 (branch `voice/borrow-1024`): Borrow system memory offers 768 and 1,024 MB as well, after a warning.
+- 2026-12-25: **PS5LM Voice 1.0.1 released**, [voice-v1.0.1](https://github.com/Adon1s/PS5LM-Voice/releases/tag/voice-v1.0.1),
+  from `330eadd`.
+- 2026-12-25 (version `1.1.0`, branch `voice/borrow-1024`): Borrow system memory offers 768 and 1,024 MB as well, after a warning.
   - Why there is a warning: on 12.40 an idle PS5 spared about 1,024 MiB before it swapped (one test with the `sysmem` test,
     not with a model in it, 2026-12-23), and at 1,152 one step took 3.7 s instead of 4 ms. The console's menus and Remote
     Play take about 310 of it, so above about 700 they can push it into swap. The memory is locked: the app stops taking

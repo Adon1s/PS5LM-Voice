@@ -5,6 +5,12 @@ Versions follow [semver](https://semver.org). The app's version is set in
 `v<version>` and ships `ps5lm-app-v<version>.zip` (see `scripts/release-app.sh`).
 v0.1.x are the upstream payload releases by cobanov.
 
+## [1.1.0] - PS5LM Voice
+
+### Added
+- Settings > Borrow system memory goes up to 1,024 MB (13.3 GB in all). Above 512 MB the app warns first: the PS5 can
+  freeze when its menus or Remote Play need that memory.
+
 ## [1.0.1] - PS5LM Voice
 
 Three fixes from PS5LM 0.13.0, by Mert Cobanov. The app is still built on 0.12.0.
@@ -40,8 +46,6 @@ PS5LM's.
   memory (Settings > Borrow system memory): 12.8 GB with 512 MB, not 12.3, and says "with 512 MB extra". A change there
   counts once the model loads again, so the app offers to do that right away; later, a note says what the total will be.
   If the PS5 runs short and lends no more, the total goes down to what the model has.
-- Settings > Borrow system memory goes up to 1,024 MB (13.3 GB in all). Above 512 MB the app warns first: the PS5 can
-  freeze when its menus or Remote Play need that memory.
 
 ## [Unreleased]
 
