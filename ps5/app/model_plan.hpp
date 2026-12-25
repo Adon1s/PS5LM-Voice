@@ -55,6 +55,8 @@ struct ModelInfo {
     uint32_t    projection_dim        = 0;   // a projector's output width (clip.vision/audio.projection_dim), 0: unknown
     std::string mmproj;                      // a vision projector beside the model, or empty
     uint64_t    mmproj_bytes          = 0;
+    uint64_t    mmproj_part_bytes     = 0;     // PS5LM Voice: a projector that is still being copied is not in mmproj:
+    uint64_t    mmproj_whole_bytes    = 0;     // what there is of it, and its full size
     std::string projector_type;              // clip.projector_type: the projector's own, or the paired one's
     bool        has_mla               = false; // key_length_mla > 0 && value_length_mla > 0 (caches K only)
     bool        has_attn_layer_count  = false; // exact per-layer count computed (allows n_kv_layers() == 0)
@@ -190,5 +192,7 @@ Plan plan_model(const ModelInfo & m, double budget_gib, uint32_t ctx_cap = 65536
 // Every .gguf in the given folders (not recursive), sorted by name. Split
 // files are listed by their first part only.
 std::vector<std::string> find_models(const std::vector<std::string> & dirs);
+// PS5LM Voice: every .gguf in the folders with its size, projectors too, a line each: it changes when a file comes or grows.
+std::string list_ggufs(const std::vector<std::string> & dirs);
 
 }  // namespace ps5lm

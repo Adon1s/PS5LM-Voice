@@ -3790,7 +3790,10 @@ void Dashboard::do_guide(const Guide::Act & act, ui::Feedback * feedback) {
         case A::moved: play(Cue::focus); return;
         case A::refused: play(Cue::error); return;
         case A::online: request_ = { Request::check_online, {} }; return;
-        case A::forget: request_ = { Request::download_remove, "", act.index }; break;
+        case A::forget:
+            request_ = { Request::download_remove, "", act.index };
+            request_.drop2 = act.drop2;
+            break;
         case A::load:
             request_ = { Request::load, act.path };
             play(Cue::launch);
@@ -3802,6 +3805,7 @@ void Dashboard::do_guide(const Guide::Act & act, ui::Feedback * feedback) {
         case A::download:
             request_ = { Request::suggested_download, act.path, act.index, 1 };
             request_.drop = act.drop;
+            request_.drop2 = act.drop2;
             break;
         case A::resume: request_ = { Request::download_resume, "", act.index }; break;
         case A::turned:
@@ -3898,9 +3902,9 @@ void Dashboard::draw_guide(gfx::DrawList & l) const {
     if (guide_.step() == GuideStep::mic || guide_.step() == GuideStep::screen) {
         const Guide::World world = guide_world();
         const Download * d = guide_.download(guide_.picked(), world);
-        const bool here = guide_.row(guide_.picked(), world) || (d && d->state == DownloadState::done);
+        const bool here = guide_.settled(guide_.picked(), world) || (d && d->state == DownloadState::done);
         const bool fault = !here && d && d->state == DownloadState::failed;
-        const float share = here ? 1.0f : d && d->bytes ? (float) ((double) d->done / (double) d->bytes) : 0.0f;
+        const float share = here ? 1.0f : guide_.share(guide_.picked(), world);
         const std::string name = guide_.model_name();
         const float nw = put(l, f.regular, here ? name + " is on this PS5" : (fault ? "Stopped: " : "Downloading ") + name, kLeft, 1008,
                              22, kInk);
@@ -3958,7 +3962,8 @@ void Dashboard::draw_guide_pick(gfx::DrawList & l) const {
         }
         const double gib = (double) (s.model.bytes + (s.mmproj.file ? s.mmproj.bytes : 0)) / 1073741824.0;
         put(l, f.regular, "Download", x, y + 328, 22, can ? kInk2 : kInk3);
-        put(l, f.regular, here ? (here->current ? std::string("Running now") : std::string("On this PS5"))
+        put(l, f.regular, here ? (here->current ? std::string("Running now")
+                                  : guide_.complete(i, world) || !offline ? std::string("On this PS5") : std::string("Here, without images"))
                                : part ? format("Copying, %.0f%%", std::floor(100.0 * part->size_gib / part->whole_gib))
                                : coming ? "Started, " + gb(gib) : gb(gib), x + tw, y + 328, 22, can ? kInk : kInk3, gfx::Align::right);
         put(l, f.regular, "Speed", x, y + 366, 22, can ? kInk2 : kInk3);
@@ -3971,15 +3976,29 @@ void Dashboard::draw_guide_pick(gfx::DrawList & l) const {
         const ModelRow * part = guide_.arriving(guide_.cursor(), world);
         const std::string dir = drive ? drive->models : settings_.download_dir;
         const bool ftp = dir.rfind("/data/", 0) == 0;  // the app's own storage is out of FTP's reach
-        const std::string rows[][2] = {
-            { "On a PC, open  huggingface.co/" + std::string(s.repo), "and download  " + std::string(s.model.file) },
-            { "Copy it to  PS5LM/models  on a USB drive (exFAT), and plug it in",
-              ftp ? "or send it by FTP to  " + dir : std::string() },
+        const bool two = s.mmproj.file != nullptr;  // the model, and what it needs to read images
+        const ModelRow * here = guide_.row(guide_.cursor(), world);
+        std::string rows[][2] = {
+            { "On a PC, open  huggingface.co/" + std::string(s.repo),
+              two ? std::string("and download both .gguf files (Files tab)") : "and download  " + std::string(s.model.file) },
+            { std::string(two ? "Copy both" : "Copy it") + " to  PS5LM/models  on a USB drive (exFAT), and plug it in",
+              ftp ? std::string(two ? "or send them" : "or send it") + " by FTP to  " + dir : std::string() },
             { part ? "It's coming in: " + format("%.1f", part->size_gib) + " of " + gb(part->whole_gib)
-                   : std::string("That's all. The guide goes on by itself when the file is here"),
+                   : std::string(two ? "That's all. The guide goes on by itself when they are here"
+                                     : "That's all. The guide goes on by itself when the file is here"),
               part ? "The guide goes on by itself when all of it is here" : "" },
         };
-        if (guide_.row(guide_.cursor(), world)) {
+        if (here && !guide_.complete(guide_.cursor(), world)) {
+            // The model came, the file for its images did not, or not all of it.
+            rows[0][0] = std::string(s.name) + " is here. To read images it needs one more file";
+            rows[0][1] = std::string(s.mmproj.file) + ", " + gb((double) s.mmproj.bytes / 1073741824.0);
+            rows[1][0] = "Copy it into the same folder as the model";
+            rows[1][1].clear();
+            const bool coming = here->projector_whole_gib > 0;
+            rows[2][0] = coming ? "It's coming in: " + format("%.1f", here->projector_gib) + " of " + gb(here->projector_whole_gib)
+                                : std::string("The guide goes on by itself when it is here");
+            rows[2][1] = "Or go on without images: press Cross";
+        } else if (here) {
             put(l, f.regular, std::string(s.name) + " is on this PS5 already. Cross goes on with it.", kLeft, kGuideTop + kPickH + 64, 28, kInk);
             return;
         }
@@ -4009,7 +4028,7 @@ void Dashboard::draw_guide_pick(gfx::DrawList & l) const {
 void Dashboard::draw_guide_mic(gfx::DrawList & l) const {
     const ui::Fonts & f = fonts_;
     const Guide::World world = guide_world();
-    const bool here = guide_.row(guide_.picked(), world) != nullptr;
+    const bool here = guide_.settled(guide_.picked(), world);
     guide_title(l, f, here ? "Try the microphone" : "Try the microphone while it downloads",
                 "You talk to PS5LM Voice through the controller. No headset needed.");
     // Left: how.
@@ -4151,14 +4170,14 @@ void Dashboard::draw_guide_wait(gfx::DrawList & l) const {
         put(l, f.regular, "Pick a smaller one, or skip the guide and look at the Models page.", kLeft, 416, 24, kInk2);
         return;
     }
-    const bool here = m || (d && d->state == DownloadState::done);
+    const bool here = guide_.settled(guide_.picked(), world) || (d && d->state == DownloadState::done);
     const bool fault = !here && d && d->state == DownloadState::failed, paused = !here && d && d->state == DownloadState::paused;
     guide_title(l, f, fault ? "The download stopped" : paused ? "The download is paused"
                                                               : "That's all. " + name + (here ? " is here" : " is on its way"),
                 fault || paused ? "What arrived is kept, so it carries on from there."
                                 : here ? "It loads by itself now, and then you can start talking."
                                        : "When the download is done it loads by itself, and you can start talking.");
-    const float share = here ? 1.0f : d && d->bytes ? (float) ((double) d->done / (double) d->bytes) : 0.0f;
+    const float share = here ? 1.0f : guide_.share(guide_.picked(), world);
     const float nw = put(l, f.display, format("%.0f", std::floor(100.0 * share)), kLeft - 6, 520, 200, kInk);
     put(l, f.display, "%", kLeft + nw + 8, 520, 88, kInk2);
     l.rounded_rect({ kLeft, 572, kRight - kLeft, 8 }, 4, kHair);

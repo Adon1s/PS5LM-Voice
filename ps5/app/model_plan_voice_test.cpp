@@ -172,6 +172,46 @@ int main() {
         rmdir(dir);
     }
 
+    // A copy under way, whatever there is of it: a projector is not the model's before all of it is here, and a model
+    // that ends inside its header or its tensor list is not one yet.
+    {
+        char dir[] = "/tmp/model_plan_voice_test.XXXXXX";
+        assert(mkdtemp(dir));
+        const std::string at = dir, model = at + "/gemma-4-12b.gguf", projector = at + "/mmproj-gemma-4-12b.gguf";
+        Gguf p;
+        p.kv("general.architecture", "clip").kv("general.type", "mmproj").tensor("v.a.weight", 0).tensor("v.b.weight", 3000);
+        const std::string head = p.bytes();
+        const uint64_t    whole = (head.size() + 31) / 32 * 32 + 3004;
+        const std::string all = head + std::string(whole - head.size(), '\0');
+        const auto put = [](const std::string & path, const std::string & bytes) { std::ofstream(path, std::ios::binary) << bytes; };
+        put(model, chat.bytes());
+        for (const size_t n : { (size_t) 0, (size_t) 20, p.kvs.size() + 24, head.size() - 1 }) {
+            put(projector, all.substr(0, n));  // not even its header, or its tensor list, yet
+            const ps5lm::ModelInfo m = ps5lm::read_model_info(model);
+            assert(m.ok && m.mmproj.empty() && m.mmproj_bytes == 0 && m.mmproj_part_bytes == 0 && m.mmproj_whole_bytes == 0);
+        }
+        for (const size_t n : { head.size(), (size_t) whole / 2, (size_t) whole - 1 }) {
+            put(projector, all.substr(0, n));
+            const ps5lm::ModelInfo m = ps5lm::read_model_info(model);
+            assert(m.ok && m.mmproj.empty() && m.mmproj_part_bytes == n && m.mmproj_whole_bytes == whole);
+        }
+        put(projector, all);
+        const ps5lm::ModelInfo m = ps5lm::read_model_info(model);
+        assert(m.mmproj == projector && m.mmproj_bytes == whole && m.mmproj_part_bytes == 0 && m.mmproj_whole_bytes == 0);
+        const std::string before = ps5lm::list_ggufs({ at });
+        assert(before.find("mmproj-gemma-4-12b.gguf " + std::to_string(whole)) != std::string::npos);
+        put(projector, all + "x");
+        assert(ps5lm::list_ggufs({ at }) != before);
+        // The model itself, cut off inside its tensor list.
+        Gguf t = chat;
+        t.tensor("blk.0.a.weight", 0).tensor("blk.1.a.weight", 3000);
+        put(model, t.bytes().substr(0, t.bytes().size() - 5));
+        assert(!ps5lm::read_model_info(model).ok);
+        unlink(model.c_str());
+        unlink(projector.c_str());
+        rmdir(dir);
+    }
+
     // A model too big with its projector but not without it is planned text
     // only (Qwen 3.8 27B UD-IQ3_XXS, measured text only at 8k with the screen
     // on, was listed as too big); with room for images, images; with room for

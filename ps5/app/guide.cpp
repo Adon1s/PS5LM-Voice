@@ -217,17 +217,75 @@ const ModelRow * Guide::find(int pick, const World & w, bool whole) const {
 const ModelRow * Guide::row(int pick, const World & w) const { return find(pick, w, true); }
 const ModelRow * Guide::arriving(int pick, const World & w) const { return row(pick, w) ? nullptr : find(pick, w, false); }
 
-const Download * Guide::download(int pick, const World & w) const {
+const Download * Guide::entry(int pick, bool projector, const World & w) const {
     const Suggestion * s = suggestion_of(pick);
+    const char * file = !s ? nullptr : projector ? s->mmproj.file : s->model.file;
     const Download * found = nullptr;
     for (const auto & d : w.downloads) {
         // The newest entry; one that is not finished wins.
-        if (s && d.repo == s->repo && d.file == s->model.file && (!found || found->state == DownloadState::done ||
-                                                                  d.state != DownloadState::done)) {
+        if (file && d.repo == s->repo && d.file == file && (!found || found->state == DownloadState::done ||
+                                                            d.state != DownloadState::done)) {
             found = &d;
         }
     }
     return found;
+}
+
+// The two files download one after the other, the model first.
+const Download * Guide::download(int pick, const World & w) const {
+    const Download * a = entry(pick, false, w);
+    const Download * b = entry(pick, true, w);
+    const auto rank = [](const Download * d) {
+        if (!d) {
+            return 0;
+        }
+        switch (d->state) {
+            case DownloadState::running:
+            case DownloadState::retrying: return 5;
+            case DownloadState::failed: return 4;
+            case DownloadState::paused: return 3;
+            case DownloadState::queued: return 2;
+            default: return 1;
+        }
+    };
+    return rank(b) > rank(a) ? b : a;
+}
+
+int Guide::other_entry(int pick, const World & w) const {
+    const Download * d = download(pick, w);
+    for (const bool projector : { false, true }) {
+        const Download * e = entry(pick, projector, w);
+        if (e && e != d && e->state != DownloadState::done) {
+            return (int) (e - w.downloads.data());
+        }
+    }
+    return -1;
+}
+
+float Guide::share(int pick, const World & w) const {
+    double done = 0, bytes = 0;
+    for (const bool projector : { false, true }) {
+        if (const Download * d = entry(pick, projector, w)) {
+            bytes += (double) d->bytes;
+            done += d->state == DownloadState::done ? (double) d->bytes : (double) std::min(d->done, d->bytes);
+        }
+    }
+    return bytes > 0 ? (float) (done / bytes) : 0.0f;
+}
+
+bool Guide::reads_images(int pick) const {
+    const Suggestion * s = suggestion_of(pick);
+    return s && s->mmproj.file;
+}
+
+bool Guide::settled(int pick, const World & w) const {
+    const Download * p = entry(pick, true, w);
+    return row(pick, w) && (!p || p->state == DownloadState::done || p->state == DownloadState::failed);
+}
+
+bool Guide::complete(int pick, const World & w) const {
+    const ModelRow * m = row(pick, w);
+    return m && (!reads_images(pick) || (m->projector_gib > 0 && m->projector_whole_gib <= 0));
 }
 
 bool Guide::can(int pick, const World & w) const {
@@ -310,6 +368,7 @@ Guide::Act Guide::press(Button b, const World & w) {
             const Download * d = download(cursor_, w);
             const bool       queued = d && d->state != DownloadState::done && !elsewhere(*d, w);
             const int        drop = d && elsewhere(*d, w) ? (int) (d - w.downloads.data()) : -1;
+            const int        drop2 = drop >= 0 ? other_entry(cursor_, w) : -1;
             note_.dir = queued ? d->dir : folder(w);  // the drive on the screen, whatever was chosen before
             to(GuideStep::mic);
             if (here) {
@@ -320,6 +379,7 @@ Guide::Act Guide::press(Button b, const World & w) {
             }
             Act get{ Act::download, guide_suggestion(cursor_), note_.dir };
             get.drop = drop;
+            get.drop2 = drop2;
             return get;
         }
         case GuideStep::mic:
@@ -401,12 +461,13 @@ Guide::Act Guide::update(const World & w, float dt) {
     // Chosen before the answer was in that there is no internet, and nothing came: back, to bring it from a PC.
     if (covers() && note_.step != GuideStep::pick && w.online == 0 && !m && d && d->done == 0 &&
         (d->state == DownloadState::retrying || d->state == DownloadState::failed)) {
-        const int index = (int) (d - w.downloads.data());
+        Act forget{ Act::forget, (int) (d - w.downloads.data()) };
+        forget.drop2 = other_entry(p, w);
         note_.model.clear();
         cursor_ = std::max(0, p);
         moved_ = true;
         to(GuideStep::pick);
-        return { Act::forget, index };
+        return forget;
     }
 
     switch (note_.step) {
@@ -428,7 +489,7 @@ Guide::Act Guide::update(const World & w, float dt) {
             if (waits_for_file(w)) {
                 int now = 0;
                 for (int i = 0; i < kGuidePickCount; ++i) {
-                    now |= row(i, w) ? 1 << i : 0;
+                    now |= complete(i, w) ? 1 << i : 0;
                 }
                 const int came = here_ < 0 ? 0 : now & ~here_;
                 here_ = now;
@@ -456,7 +517,7 @@ Guide::Act Guide::update(const World & w, float dt) {
                 to(GuideStep::welcome);  // it runs already
                 return { Act::turned };
             }
-            if (m && m->fits) {
+            if (m && m->fits && settled(p, w)) {
                 to(GuideStep::welcome);
                 restarting_ = true;
                 return { Act::load, -1, m->file };
@@ -488,7 +549,7 @@ Guide::Act Guide::update(const World & w, float dt) {
 
 bool Guide::offers(const World & w) const {
     const ModelRow * m = note_.offer && !restarting_ ? row(picked(), w) : nullptr;
-    return m && m->fits && !m->current && w.server == ServerState::no_model;
+    return m && m->fits && !m->current && settled(picked(), w) && w.server == ServerState::no_model;
 }
 
 Guide::Act Guide::answer_offer(bool yes, const World & w) {

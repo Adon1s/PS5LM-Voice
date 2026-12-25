@@ -153,6 +153,7 @@ class Dashboard {
         std::string path;   // a model, a market query, the folder a download goes to (empty: the setting), or what to ask
         int repo = -1, file = -1;  // a market file, a download's index (repo), or a suggestion's (repo; file 1: for the guide)
         int drop = -1;             // PS5LM Voice: a stopped download this one replaces, by its index
+        int drop2 = -1;            // ... and its second file, or the one that goes with a download_remove
     };
     Request take_request() {
         Request r = request_;

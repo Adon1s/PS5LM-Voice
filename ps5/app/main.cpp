@@ -833,6 +833,8 @@ struct Models {
             // PS5LM Lean: too big with the screen on; with its memory free?
             row.need_gib = p.fits ? 0 : p.total_gib;
             row.text_only = p.text_only;
+            row.projector_gib = (m.mmproj.empty() ? m.mmproj_part_bytes : m.mmproj_bytes) / 1073741824.0;  // PS5LM Voice
+            row.projector_whole_gib = m.mmproj_whole_bytes / 1073741824.0;
             row.images_gib = p.images_gib;
             if (screen_gib > 0 && (!p.fits || p.text_only)) {
                 const Plan off = plan_model(m, budget_gib + screen_gib, settings.ctx_cap, kv);
@@ -1772,11 +1774,7 @@ int main(int, char **) {
         // PS5LM Voice: the guide on a console without internet waits for a model copied from a PC, over FTP or on a USB
         // drive: a look at the model folders every two seconds, and the library read again when a file came or grew.
         if (dash.wants_files() && n % 120 == 60 && models.scan_state == 0) {
-            std::string now_there;
-            for (const auto & path : find_models(model_dirs())) {
-                struct stat st = {};
-                now_there += path + " " + std::to_string(stat(path.c_str(), &st) == 0 ? (long long) st.st_size : -1) + "\n";
-            }
+            std::string now_there = ps5lm::list_ggufs(model_dirs());
             if (now_there != files_seen) {
                 files_seen = std::move(now_there);
                 models.rescan(stats, false);
@@ -2052,8 +2050,11 @@ int main(int, char **) {
             }
             case Dashboard::Request::suggested_download: {
                 const Suggestion & s = kSuggestions[std::clamp(req.repo, 0, kSuggestionCount - 1)];
-                if (req.drop >= 0) {
-                    market.remove(req.drop);  // PS5LM Voice: the guide starts it over on another drive
+                // PS5LM Voice: the guide starts it over on another drive. The later one first: an index moves up.
+                for (const int i : { std::max(req.drop, req.drop2), std::min(req.drop, req.drop2) }) {
+                    if (i >= 0) {
+                        market.remove(i);
+                    }
                 }
                 const std::string dir = req.path.empty() ? models.settings.download_dir : req.path;
                 std::vector<MarketJob> jobs;
@@ -2078,7 +2079,14 @@ int main(int, char **) {
             case Dashboard::Request::check_online: market.check_online(); break;  // PS5LM Voice: the guide
             case Dashboard::Request::download_pause: market.pause(req.repo); break;
             case Dashboard::Request::download_resume: market.resume(req.repo); break;
-            case Dashboard::Request::download_remove: market.remove(req.repo); break;
+            case Dashboard::Request::download_remove:
+                // PS5LM Voice: from the guide also a model's second file, the later one first.
+                for (const int i : { std::max(req.repo, req.drop2), std::min(req.repo, req.drop2) }) {
+                    if (i >= 0) {
+                        market.remove(i);
+                    }
+                }
+                break;
             case Dashboard::Request::market_download_unload: {
                 // Unload by restarting (as the library does); the queue,
                 // saved to disk, starts the download in the new process.

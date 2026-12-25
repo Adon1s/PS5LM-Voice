@@ -29,13 +29,14 @@ struct Console {
     A press(B b) { return guide.press(b, world()); }
     A update(float dt = 1.0f / 60) { return guide.update(world(), dt); }
 
-    void queue(int suggestion, const std::string & dir, DownloadState state, double share) {
+    void queue(int suggestion, const std::string & dir, DownloadState state, double share, bool projector = false) {
         const Suggestion & s = kSuggestions[suggestion];
+        const SuggestedFile & f = projector ? s.mmproj : s.model;
         Download d;
         d.repo = s.repo;
-        d.file = s.model.file;
+        d.file = f.file;
         d.dir = dir;
-        d.bytes = s.model.bytes;
+        d.bytes = f.bytes;
         d.done = (uint64_t) (share * (double) d.bytes);
         d.state = state;
         downloads.push_back(d);
@@ -46,6 +47,9 @@ struct Console {
         m.size_gib = kSuggestions[suggestion].model.bytes / 1073741824.0;
         m.fits = fits;
         m.plan = fits ? "fits" : "needs 12.0 GiB";
+        if (kSuggestions[suggestion].mmproj.file) {  // with its projector beside it; the tests of two files take it away
+            m.projector_gib = kSuggestions[suggestion].mmproj.bytes / 1073741824.0;
+        }
         models.push_back(m);
     }
     // What a restart keeps: the note, through its text.
@@ -153,11 +157,11 @@ void who_sees_it() {
 
 void no_room() {
     Console c;
-    c.drives = { { "Internal storage", "/data/PS5LM/models", 7.0, 800 }, { "USB drive", "/mnt/usb0/PS5LM/models", 300, 400 } };
+    c.drives = { { "Internal storage", "/data/PS5LM/models", 8.0, 800 }, { "USB drive", "/mnt/usb0/PS5LM/models", 300, 400 } };
     c.guide.ready(c.world(), true);
     c.update();
     c.update();
-    // 9.2 GB does not fit in 7.0; 5.3 GB and its spare do.
+    // 9.2 GB does not fit in 8.0; 6.7 GB, its projector included, and the spare do.
     assert(!c.guide.can(0, c.world()) && c.guide.can(1, c.world()) && c.guide.cursor() == 1);
     assert(c.press(B::left).kind == A::refused);
     assert(c.press(B::triangle).kind == A::moved);  // the USB drive: everything fits, the best one again
@@ -165,9 +169,9 @@ void no_room() {
     const A get = c.press(B::cross);
     assert(get.kind == A::download && get.path == "/mnt/usb0/PS5LM/models");
 
-    // The spare GiB counts, as in Market::enqueue: 5.29 + 1 against 6.2.
+    // The spare GiB counts, as in Market::enqueue, and the projector: 6.50 + 0.16 + 1 against 7.6.
     Console tight;
-    tight.drives[0].free = 6.2;
+    tight.drives[0].free = 7.6;
     tight.guide.ready(tight.world(), true);
     assert(!tight.guide.can(1, tight.world()) && tight.guide.can(2, tight.world()));
     // And what is queued to the same drive.
@@ -251,7 +255,7 @@ void from_a_pc() {
     m.size_gib = all;
     m.whole_gib = 0;
     m.fits = true;
-    assert(c.update().kind == A::turned && c.guide.step() == GuideStep::mic && c.guide.model_name() == "Qwen 3.5 0.8B");
+    assert(c.update().kind == A::turned && c.guide.step() == GuideStep::mic && c.guide.model_name() == "Gemma 4 E2B");
     c.press(B::cross);
     c.press(B::cross);
     const A load = c.update();
@@ -264,8 +268,8 @@ void from_a_pc() {
     renamed.update();
     renamed.update();
     renamed.save(small, "/mnt/usb0/PS5LM/models");
-    renamed.models[0].file = "/mnt/usb0/PS5LM/models/Qwen3.5-0.8B-Q4_K_M (1).gguf";
-    assert(renamed.update().kind == A::turned && renamed.guide.model_name() == "Qwen 3.5 0.8B");
+    renamed.models[0].file = "/mnt/usb0/PS5LM/models/gemma-4-E2B_q4_0-it (1).gguf";
+    assert(renamed.update().kind == A::turned && renamed.guide.model_name() == "Gemma 4 E2B");
     // Some other model is not one of the three: the guide stays, and can be skipped.
     Console other;
     other.online = 0;
@@ -322,7 +326,7 @@ void restarts() {
     assert(c.guide.covers());  // at once, before the library is read
     assert(c.update().kind == A::none);  // ... and nothing by itself until it is
     c.guide.ready(c.world(), false);
-    assert(c.guide.step() == GuideStep::screen && c.guide.model_name() == "Qwen 3.5 9B");
+    assert(c.guide.step() == GuideStep::screen && c.guide.model_name() == "Gemma 4 12B");
     c.press(B::cross);
     // Saved while the app was closing: it loads at once.
     c.downloads[0].state = DownloadState::done;
@@ -337,7 +341,7 @@ void restarts() {
 
     // The load failed: Home says so, the guide is over, and nothing loads at the next start.
     Console f;
-    f.last = "done=0\nstep=welcome\nmodel=Qwen 3.5 9B\ndir=/data/PS5LM/models\noffer=0\n";
+    f.last = "done=0\nstep=welcome\nmodel=Gemma 4 12B\ndir=/data/PS5LM/models\noffer=0\n";
     f.save(guide_suggestion(1), "/data/PS5LM/models");
     f.guide.restore(parse_guide(f.last));
     f.server = ServerState::loading;
@@ -500,7 +504,7 @@ void running_already() {
 
 void notes() {
     for (const GuideStep step : { GuideStep::none, GuideStep::pick, GuideStep::mic, GuideStep::screen, GuideStep::wait, GuideStep::welcome }) {
-        const GuideNote n{ true, step, "Qwen 3.5 0.8B", "/mnt/usb0/PS5LM/models", true };
+        const GuideNote n{ true, step, "Gemma 4 E2B", "/mnt/usb0/PS5LM/models", true };
         assert(parse_guide(guide_text(n)) == n);
     }
     assert(parse_guide("") == GuideNote{});
@@ -510,9 +514,139 @@ void notes() {
     assert(old.step == GuideStep::pick && old.model.empty() && !old.offer);
 }
 
+// A model that reads images is two files. Downloaded: it loads once both are here.
+void two_files_downloaded() {
+    using D = DownloadState;
+    const int twelve = guide_suggestion(1);
+    const std::string dir = "/data/PS5LM/models";
+    const double all = (double) (kSuggestions[twelve].model.bytes + kSuggestions[twelve].mmproj.bytes);
+    const auto near = [](double a, double b) { return a - b < 0.001 && b - a < 0.001; };
+    const auto waiting = [&] {
+        Console c;
+        c.guide.ready(c.world(), true);
+        c.update();
+        c.press(B::right);
+        assert(c.press(B::cross).index == twelve);
+        c.queue(twelve, dir, D::running, 0.5);
+        c.queue(twelve, dir, D::queued, 0, true);
+        c.press(B::cross);
+        c.press(B::cross);
+        assert(c.guide.step() == GuideStep::wait && c.guide.reads_images(1) && !c.guide.reads_images(0));
+        return c;
+    };
+    const auto saved = [&](Console & c) {
+        c.downloads[0].state = D::done;
+        c.downloads[0].done = c.downloads[0].bytes;
+        c.save(twelve, dir);
+        c.models[0].projector_gib = 0;
+    };
+    {   // One bar for both, and no load while the second is on its way.
+        Console c = waiting();
+        assert(near(c.guide.share(1, c.world()), 0.5 * (double) kSuggestions[twelve].model.bytes / all));
+        assert(c.guide.download(1, c.world()) == &c.downloads[0]);
+        saved(c);
+        c.downloads[1].state = D::running;
+        assert(c.guide.download(1, c.world()) == &c.downloads[1] && !c.guide.settled(1, c.world()));
+        assert(c.guide.share(1, c.world()) > 0.9f && c.guide.share(1, c.world()) < 1.0f);
+        for (int i = 0; i < 60 * 90; ++i) {
+            assert(c.update().kind == A::none);
+        }
+        c.downloads[1].state = D::done;
+        c.downloads[1].done = c.downloads[1].bytes;
+        assert(c.update().kind == A::load);
+    }
+    {   // The second stopped: paused waits for Cross, failed goes on without images.
+        Console c = waiting();
+        saved(c);
+        c.downloads[1].state = D::paused;
+        assert(c.update().kind == A::none);
+        const A go = c.press(B::cross);
+        assert(go.kind == A::resume && go.index == 1);
+        c.downloads[1].state = D::failed;
+        assert(c.update().kind == A::load);
+    }
+    {   // The first failed while the second runs: what runs is shown, then what failed.
+        Console c = waiting();
+        c.downloads[0].state = D::failed;
+        c.downloads[1].state = D::running;
+        assert(c.guide.download(1, c.world()) == &c.downloads[1]);
+        c.downloads[1].state = D::done;
+        assert(c.guide.download(1, c.world()) == &c.downloads[0] && c.press(B::cross).index == 0);
+    }
+    {   // Skipped: asked about only once both are here.
+        Console c = waiting();
+        c.press(B::square);
+        saved(c);
+        assert(!c.guide.offers(c.world()));
+        c.downloads[1].state = D::done;
+        assert(c.guide.offers(c.world()));
+    }
+    {   // No internet after all, and nothing came: both leave the queue.
+        Console c = waiting();
+        c.downloads[0].state = D::retrying;
+        c.downloads[0].done = 0;
+        c.online = 0;
+        const A out = c.update();
+        assert(out.kind == A::forget && out.index == 0 && out.drop2 == 1 && c.guide.step() == GuideStep::pick);
+    }
+    {   // Stopped on a drive that is gone: starting over here replaces both.
+        Console c;
+        c.drives.push_back({ "USB drive", "/mnt/usb0/PS5LM/models", 200, 256 });
+        c.queue(twelve, "/mnt/usb9/PS5LM/models", D::failed, 0.2);
+        c.queue(twelve, "/mnt/usb9/PS5LM/models", D::paused, 0, true);
+        c.guide.ready(c.world(), true);
+        c.update();
+        c.press(B::triangle);
+        c.press(B::triangle);
+        c.press(B::right);
+        const A get = c.press(B::cross);
+        assert(get.kind == A::download && get.path == dir && get.drop == 0 && get.drop2 == 1);
+    }
+}
+
+// Copied from a PC: on by itself with both, on Cross with the model alone.
+void two_files_from_a_pc() {
+    const int twelve = guide_suggestion(1);
+    const auto offline = [] {
+        Console c;
+        c.online = 0;
+        c.guide.ready(c.world(), true);
+        c.update();
+        c.update();
+        c.press(B::right);
+        assert(c.guide.step() == GuideStep::pick && c.guide.cursor() == 1);
+        return c;
+    };
+    {
+        Console c = offline();
+        c.save(twelve, "/data/PS5LM/models");
+        const double whole = c.models[0].projector_gib;
+        c.models[0].projector_gib = 0;  // the model came first
+        assert(c.update().kind == A::none && c.guide.step() == GuideStep::pick && !c.guide.complete(1, c.world()));
+        c.models[0].projector_gib = whole / 2;  // the other is on its way
+        c.models[0].projector_whole_gib = whole;
+        assert(c.update().kind == A::none && !c.guide.complete(1, c.world()));
+        c.models[0].projector_gib = whole;
+        c.models[0].projector_whole_gib = 0;
+        assert(c.update().kind == A::turned && c.guide.step() == GuideStep::mic && c.guide.model_name() == "Gemma 4 12B");
+    }
+    {
+        Console c = offline();
+        c.save(twelve, "/data/PS5LM/models");
+        c.models[0].projector_gib = 0;
+        assert(c.update().kind == A::none);
+        assert(c.press(B::cross).kind == A::turned && c.guide.step() == GuideStep::mic);
+        c.press(B::cross);
+        c.press(B::cross);
+        assert(c.update().kind == A::load);
+    }
+}
+
 }  // namespace
 
 int main() {
+    two_files_downloaded();
+    two_files_from_a_pc();
     for (int i = 0; i < kGuidePickCount; ++i) {
         assert(guide_suggestion(i) >= 0 && kSuggestions[guide_suggestion(i)].tps > 0 && !kSuggestions[guide_suggestion(i)].decision);
     }

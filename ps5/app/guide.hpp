@@ -24,7 +24,8 @@
 
 namespace ps5lm {
 
-// The three choices, from kSuggestions by name, and what each is for.
+// The three choices, from kSuggestions by name, and what each is for. One that reads images is two files, the model and
+// its projector, and the only two .gguf files in its repository: the page for a PS5 without internet says "both".
 struct GuidePick {
     const char * name;
     const char * tag;
@@ -32,8 +33,8 @@ struct GuidePick {
 };
 inline constexpr GuidePick kGuidePicks[] = {
     { "Qwen 3.8 27B", "Best answers", "The strongest model that fits this PS5. It still writes faster than most people read." },
-    { "Qwen 3.5 9B", "Faster", "Good answers, written almost three times as fast, and a shorter download." },
-    { "Qwen 3.5 0.8B", "Quick try", "A small download and instant replies, but it gets a lot wrong. For a first look." },
+    { "Gemma 4 12B", "Faster", "Good answers at almost twice the speed, and a shorter download. It also reads images." },
+    { "Gemma 4 E2B", "Quick try", "The shortest download and instant replies. It reads images too, but gets more wrong." },
 };
 inline constexpr int kGuidePickCount = 3;
 inline constexpr uint32_t kGuideSleepMinutes = 15;  // "Sleep after 15 minutes"
@@ -90,6 +91,7 @@ class Guide {
         std::string path;
         Settings    settings;
         int         drop = -1;
+        int         drop2 = -1;    // its second file, the projector: with drop, or with the one to forget
 
         Act(Kind k = none, int i = -1, std::string p = {}) : kind(k), index(i), path(std::move(p)) {}
     };
@@ -130,7 +132,14 @@ class Guide {
     const ModelRow *   arriving(int pick, const World & w) const;  // a copy of it that is not all there yet, or null
     // No internet: a model comes from a PC, and the guide goes on when one of the three is all there.
     bool               waits_for_file(const World & w) const { return note_.step == GuideStep::pick && w.online == 0; }
-    const Download *   download(int pick, const World & w) const;  // in the queue, or null
+    // In the queue: of the model and its projector the one that matters now (under way, else stopped, else waiting, else
+    // done), or null; and how much of both together is here, 0 to 1.
+    const Download *   download(int pick, const World & w) const;
+    float              share(int pick, const World & w) const;
+    bool               reads_images(int pick) const;               // it has a projector
+    // The model is here, and so is all that was asked for: a projector that failed is not waited for.
+    bool               settled(int pick, const World & w) const;
+    bool               complete(int pick, const World & w) const;  // here with its projector, if it has one
     bool               can(int pick, const World & w) const;
     bool               stuck(const World & w) const;            // here, but this PS5 cannot load it as it is
     uint32_t           sleep_minutes(const Settings & s) const { return s.screen_sleep_min ? s.screen_sleep_min : kGuideSleepMinutes; }
@@ -144,6 +153,8 @@ class Guide {
     bool elsewhere(const Download & d, const World & w) const;
     void first_possible(const World & w);
     const ModelRow * find(int pick, const World & w, bool whole) const;
+    const Download * entry(int pick, bool projector, const World & w) const;
+    int other_entry(int pick, const World & w) const;  // the file beside download()'s, when it is not done either, or -1
     void choose(int pick, const World & w);
     void finish(bool offer);
 

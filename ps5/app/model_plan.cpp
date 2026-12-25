@@ -483,7 +483,7 @@ ModelInfo parse_model_info(Reader r, const std::string & path, uint64_t file_byt
             ints[key] = read_int(r, t);
         }
     }
-    const bool meta_bad = r.bad;
+    bool meta_bad = r.bad;
     uint64_t measured_bytes = file_bytes;
     if (!measured_bytes) {
         if (f) {
@@ -517,6 +517,9 @@ ModelInfo parse_model_info(Reader r, const std::string & path, uint64_t file_byt
                                                          &m.whole_bytes);
             m.unloaded_bytes = mtp ? bytes : 0;
             m.cut_short      = m.whole_bytes > m.file_bytes;
+            // A file on a drive that ends inside its tensor list has only just begun to be copied. (A header read from
+            // the network has just the start of the file, so there a list cut short says nothing.)
+            meta_bad = meta_bad || (f && r.bad);
         }
     }
     if (f) {
@@ -956,7 +959,16 @@ ModelInfo read_model_info(const std::string & path) {
         if (pr.f) {
             std::setvbuf(pr.f, nullptr, _IOFBF, 1 << 20);
         }
-        m.projector_type = parse_model_info(pr, m.mmproj, 0).projector_type;
+        const ModelInfo p = parse_model_info(pr, m.mmproj, 0);
+        m.projector_type = p.projector_type;
+        // PS5LM Voice: one still being copied would only fail to load: text only until all of it is here.
+        if (p.cut_short || (p.arch.empty() && p.gguf_type.empty())) {  // or not even its header yet
+            m.mmproj_part_bytes  = p.cut_short ? m.mmproj_bytes : 0;
+            m.mmproj_whole_bytes = p.whole_bytes;
+            m.mmproj_bytes       = 0;
+            m.mmproj.clear();
+            m.projector_type.clear();
+        }
     }
     return m;
 }
@@ -1598,6 +1610,30 @@ Plan plan_model(const ModelInfo & m, double budget_gib, uint32_t ctx_cap, const 
 
 bool causal_projector(const std::string & projector_type) {
     return lower(projector_type).rfind("qwen", 0) == 0;
+}
+
+std::string list_ggufs(const std::vector<std::string> & dirs) {
+    std::vector<std::string> lines;
+    for (const auto & d : dirs) {
+        DIR * dir = opendir(d.c_str());
+        if (!dir) {
+            continue;
+        }
+        while (dirent * e = readdir(dir)) {
+            const std::string n = e->d_name;
+            struct stat st = {};
+            if (n.size() >= 6 && n[0] != '.' && lower(n.substr(n.size() - 5)) == ".gguf" && stat((d + "/" + n).c_str(), &st) == 0) {
+                lines.push_back(d + "/" + n + " " + std::to_string((long long) st.st_size) + "\n");
+            }
+        }
+        closedir(dir);
+    }
+    std::sort(lines.begin(), lines.end());
+    std::string out;
+    for (const auto & l : lines) {
+        out += l;
+    }
+    return out;
 }
 
 std::vector<std::string> find_models(const std::vector<std::string> & dirs) {

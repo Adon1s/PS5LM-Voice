@@ -8,8 +8,17 @@ v0.1.x are the upstream payload releases by cobanov.
 ## [1.1.0] - PS5LM Voice
 
 ### Added
+- **Gemma 4 12B and Gemma 4 E2B** are suggested, Google's own 4-bit files with their image projectors, and the
+  first-start guide offers them beside Qwen 3.8 27B, in place of Qwen 3.5 9B and 0.8B. Both read images. Measured on a
+  PS5: 38 and 116 tokens a second.
+- The guide knows that a model that reads images is two files. It downloads both before it loads the model; without
+  internet it asks for both, says when only one of them came, and can go on without images.
 - Settings > Borrow system memory goes up to 1,024 MB (13.3 GB in all). Above 512 MB the app warns first: the PS5 can
   freeze when its menus or Remote Play need that memory.
+
+### Changed
+- A projector that is still being copied, or was cut short, is not used: the model reads text only until all of it is
+  there. Before, loading it failed first.
 
 ## [1.0.1] - PS5LM Voice
 

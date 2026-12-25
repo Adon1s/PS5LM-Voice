@@ -473,3 +473,14 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   - Nothing is saved before the warning is accepted. While more than 512 is chosen or in use, the row says in red that
     opening the menus can freeze the PS5, and so does the notification at the start. `PS5LM_SYSTEM_MIB` takes up to 1024.
   - Not tried on the console: a model that uses more than 512 MiB of it.
+- 2026-12-25 (version `1.1.0`, branch `voice/1.1`): Gemma 4 in the guide, in place of Qwen 3.5 9B and 0.8B.
+  - Measured on the console, firmware 12.40, 2026-12-25, 8k context, thinking off, the same ten short questions and one test
+    picture for each: Qwen 3.8 27B Q2_K_XL 21 tok/s, 10 right, picture 13.7 s. Gemma 4 12B (QAT Q4_0) 38 tok/s, 10 right, 3.3 s.
+    Gemma 4 E4B (Q4_0) 74 tok/s, 9 right, 1.8 s. Gemma 4 E2B (QAT Q4_0) 116 tok/s, 9 right, 1.2 s. All read the picture right.
+    Ten questions say what works, not which model is better; the Qwen 3.5 models were not run.
+  - A model that reads images is two files. `Guide::settled` waits for all that was asked for, one progress bar covers both,
+    and a projector that failed to download is not waited for. From a PC the guide goes on by itself with both, and on Cross
+    with the model alone (`Guide::complete`). `list_ggufs` watches the projectors too.
+  - A file that ends inside its tensor list is told from a whole one (`parse_model_info`): with the first 2 KB of a projector
+    there, the guide would have gone on. Checked with real files, cut at six lengths.
+  - Host tests: `guide_test.cpp`, `model_plan_voice_test.cpp`. Not tried on the console yet.

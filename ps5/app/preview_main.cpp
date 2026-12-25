@@ -70,7 +70,8 @@ bool  g_photo_run = false;    // the PC's photo run holds the model
 bool  g_decision_self = false;  // a decision model, and a message this PS5 sent it
 bool  g_text_model = false;     // PS5LM Voice: Qwen 3.8 as Suggested has it, without its image encoder
 bool  g_first = false;          // PS5LM Voice: a first start: no models, one internal drive and a USB drive
-double g_first_part = 0;       // ... with this share of Qwen 3.5 0.8B copied from a PC
+double g_first_part = 0;       // ... with this share of Gemma 4 E2B copied from a PC
+double g_first_projector = -1; // ... or all of it, and this share of its projector
 bool  g_first_here = false;     // ... with the model the guide got
 double g_first_free = 412;     // ... GiB free on the internal one
 ps5lm::ChatView g_chat;       // the conversation and the microphone, as the engine would give them
@@ -310,10 +311,19 @@ ps5lm::Live sample(float seconds, bool generating) {
         }
         if (g_first_part > 0) {
             ps5lm::ModelRow part;
-            part.file = "/data/PS5LM/models/Qwen3.5-0.8B-Q4_K_M.gguf";
-            part.whole_gib = 532517120 / 1073741824.0;
+            part.file = "/data/PS5LM/models/gemma-4-E2B_q4_0-it.gguf";
+            part.whole_gib = 3349516256.0 / 1073741824.0;
             part.size_gib = g_first_part * part.whole_gib;
             L.models.push_back(part);
+        }
+        if (g_first_projector >= 0) {
+            ps5lm::ModelRow alone;
+            alone.file = "/data/PS5LM/models/gemma-4-E2B_q4_0-it.gguf";
+            alone.size_gib = 3349516256.0 / 1073741824.0;
+            alone.fits = true;
+            alone.projector_whole_gib = g_first_projector > 0 ? 986833664.0 / 1073741824.0 : 0;
+            alone.projector_gib = g_first_projector * alone.projector_whole_gib;
+            L.models.push_back(alone);
         }
         L.model_file.clear();
         L.activity.clear();
@@ -637,10 +647,10 @@ int main(int argc, char ** argv) {
         // Step 1, and what can be in the way.
         run(40, {}, false, 0);
         shot("60-guide-pick");
-        g_first_free = 7.4;
+        g_first_free = 8.4;
         run(20, {}, false, 0);
         shot("60-guide-pick-no-room");
-        dash.refuse_guide("Not enough space: Qwen3.5-9B-Q4_K_M.gguf needs 5.3 GiB and 1 GiB spare, Internal storage has 5.8 GiB free");
+        dash.refuse_guide("Not enough space: gemma-4-12b-it-qat-q4_0.gguf and its image projector needs 6.7 GiB and 1 GiB spare, Internal storage has 6.8 GiB free");
         run(40, {}, false, 0);
         shot("60-guide-pick-refused");
         g_first_free = 412;
@@ -653,6 +663,13 @@ int main(int argc, char ** argv) {
         run(20, nav(D::right), false, 0);
         shot("60-guide-pick-offline-copying");
         g_first_part = 0;
+        g_first_projector = 0;  // the model came, the file for its images did not yet
+        run(20, {}, false, 0);
+        shot("60-guide-pick-offline-one-more");
+        g_first_projector = 0.6;
+        run(20, {}, false, 0);
+        shot("60-guide-pick-offline-one-more-copying");
+        g_first_projector = -1;
         run(20, nav(D::left), false, 0);
         run(20, nav(D::left), false, 0);
         gm.online = 1;
