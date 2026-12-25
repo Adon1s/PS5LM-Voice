@@ -458,3 +458,8 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     file tools on.
   - `4da5188` and `c89c348` (`patches/0109`, as in 0.13.0): a request under a public domain name is refused. A page whose name points at the console's
     address passed as the server's own and could use the file tools, which are on by default.
+  - Checked on the console, firmware 12.40 (build `19bdcc5`, 2026-12-25). Gemma 4 E2B (Google's QAT Q4_0) and E4B (Q4_0), both
+    with images at 8k, load without a switch in `env.txt`: 116 and 74 tok/s, a test picture read in 1.2 and 1.8 s. Gemma 4 12B
+    (QAT Q4_0) ran on 1.0 already: 38 tok/s. A request under the name `evil.example`: 200 on 1.0, 403 now; by the IP address
+    and as `ps5.local` 200 as before. Q2_K_XL has as much free as before when ready.
+  - Not tried on the console: another website with the file tools off, and a name let in through `LLAMA_ARG_CORS_ORIGINS`.
