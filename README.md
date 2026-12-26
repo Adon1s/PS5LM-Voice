@@ -134,18 +134,6 @@ If the app cannot write to `/data/PS5LM`:
   `http://<console>:8081`. Coding tools are in [docs/CLI.md](docs/CLI.md), request files from a PC in
   [docs/CONSOLE.md](docs/CONSOLE.md).
 
-## Limits, honestly
-
-- **Tested on one console:** an original PS5 (CFI-1215A) on firmware 12.40, mostly with Qwen 3.8 27B. Other models and consoles
-  should work as they do on PS5LM, but nobody has checked yet.
-- **English only.** The speech model is Whisper `base.en`. Sometimes a stray first word appears in the
-  transcript.
-- **Chat formatting:** math shows as raw LaTeX, and code lines lose their indentation on the TV.
-- **The browser chat page** on port 8081 is not in this build; the APIs answer as usual.
-- **Built but not tried on the console:** pairing a vision projector by its file header when its name doesn't
-  match, and loading such a model by a click in the library.
-- The planner's memory figures are fitted to Qwen 3.8 27B; other models may be planned a little loosely.
-
 ## The rest of PS5LM
 
 Everything from PS5LM v0.12.0 is here: USB keyboard, mouse and HDMI-CEC TV remote input, decision models through
