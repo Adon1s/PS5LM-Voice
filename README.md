@@ -36,9 +36,6 @@ your speech into text on its own CPU, sends it to the model, and keeps the conve
 Everything PS5LM does still works: the OpenAI and Anthropic APIs on port 8081, the planner, downloads, decision
 models and the Console page.
 
-It installs beside stock PS5LM under its own title ID, **PPSA99590**, and shares its data folder (`/data/PS5LM`), so
-your models and settings carry over. Run one of the two at a time.
-
 ## What it adds
 
 - **A guide on the first start.** It gets you from an empty console to talking: pick one of three models, try the
@@ -87,7 +84,7 @@ For voice: a DualSense, for its built-in microphone. The speech model comes with
    [latest release](https://github.com/Adon1s/PS5LM-Voice/releases/latest) and check it against the `.sha256` file
    beside it. Unzip it.
 2. Copy the `PPSA99590` folder to `/data/homebrew` over FTP. ShadowMountPlus adds **PS5LM Voice** to the home
-   screen. Stock PS5LM (`PPSA99575`) can stay installed.
+   screen.
 3. Open PS5LM Voice. With no model on the console yet, a short guide helps you pick one, tries your microphone while
    it downloads, and loads it. Then hold L2 and talk.
 
@@ -103,7 +100,7 @@ To update, copy the new `PPSA99590` folder over the old one. Settings, models an
 If the app cannot write to `/data/PS5LM`:
 
 - **OnionHEN:** add `PPSA99590` to `exact_title_ids` in the `[app_jailbreak]` section of
-  `/data/OnionHEN/config.ini` (as for stock PS5LM's `PPSA99575`), then start the app again.
+  `/data/OnionHEN/config.ini`, then start the app again.
 - **etaHEN:** over FTP, create `/data/PS5LM/models` and give `/data/PS5LM` and everything in it mode 777.
 
 ## Using it
