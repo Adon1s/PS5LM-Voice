@@ -88,6 +88,46 @@ int sysmem_cap(const SysmemSpec & spec, const SysmemReading & start) {
     return start.swap_free < 0 ? std::min(spec.mib, kSysmemBlindCap) : spec.mib;
 }
 
+double SwapWatch::fell(double seconds, double free_mib) {
+    if (free_mib < 0) {
+        return last_;
+    }
+    if (since_ < 0) {
+        since_ = seconds;
+        before_ = here_ = free_mib;
+    } else if (seconds - since_ >= 60) {
+        since_ = seconds;
+        before_ = here_;  // the highest of the minute that ended
+        here_ = free_mib;
+    }
+    here_ = std::max(here_, free_mib);
+    return last_ = std::max(before_, here_) - free_mib;
+}
+
+BorrowNote parse_borrow_note(const std::string & text) {
+    BorrowNote   n;
+    const size_t space = text.find(' ');
+    const std::string word = text.substr(0, space);
+    if (space == std::string::npos || (word != "short" && word != "back")) {
+        return n;
+    }
+    const std::string rest = text.substr(space + 1, text.find_first_of("\r\n", space) - space - 1);
+    const int mib = whole(rest.c_str());
+    if (mib > 0 && mib <= kSystemMibMax) {
+        n.had = mib;
+        n.back = word == "back";
+    }
+    return n;
+}
+
+std::string borrow_note_text(const BorrowNote & note) {
+    return note.had <= 0 ? std::string() : (note.back ? "back " : "short ") + std::to_string(note.had) + "\n";
+}
+
+int borrow_after(int mib, const BorrowNote & note, int safe_mib) {
+    return note.had > 0 ? std::min(mib, safe_mib) : mib;
+}
+
 double sysmem_total(int limit, bool no_more, double used) {
     return no_more ? used : std::max((double) limit, used);
 }

@@ -1002,6 +1002,17 @@ int main(int argc, char ** argv) {
     g_system_gib = 880.0 / 1024;
     step(30, {}, false);
     shot("15-settings-system-1024-on");
+    // The PS5 ran short of memory with that: back to 512.
+    Settings less = settings;
+    less.system_mib = 512;
+    dash.set_settings(less);
+    dash.set_system_memory(512, false);
+    dash.set_borrow_back(1024);
+    g_system_total_gib = 0.5;
+    g_system_gib = 508.0 / 1024;
+    step(30, {}, false);
+    shot("15-settings-system-1024-back");
+    dash.set_borrow_back(0);
     dash.set_system_memory(0, false);
     g_system_gib = g_system_total_gib = 0;
     dash.set_settings(settings);

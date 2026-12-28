@@ -473,6 +473,14 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   - Nothing is saved before the warning is accepted. While more than 512 is chosen or in use, the row says in red that
     opening the menus can freeze the PS5, and so does the notification at the start. `PS5LM_SYSTEM_MIB` takes up to 1024.
   - Not tried on the console: a model that uses more than 512 MiB of it.
+- 2026-12-28 (in 1.0): when the PS5 runs short with more than 512 MB borrowed, the app goes back to 512 by itself.
+  - Before, it only took no more, at 128 MiB of swap, and kept what the model had; and after a freeze the next start borrowed
+    as much again. In the limit test the system stood still for 3.7 s when only 30 MiB had gone to swap, so 128 was too late.
+  - `system_memory_guard` watches on a thread of its own, ten times a second. 8 MiB of swap in a minute or two:
+    `borrow.txt` says so, on the drive before anything else happens. 32: the app restarts and loads the same model. The next start
+    finds the file, whichever way the last one ended, saves 512 in Settings and says why.
+  - Only a quick fall counts (`SwapWatch`): over days the swap fills by itself, some 370 MiB on this console.
+  - Host tests: `sysmem_test.cpp`, with the figures of the limit test.
 - 2026-12-25 (version `1.1.0`, branch `voice/1.1`): Gemma 4 in the guide, in place of Qwen 3.5 9B and 0.8B.
   - Measured on the console, firmware 12.40, 2026-12-25, 8k context, thinking off, the same ten short questions and one test
     picture for each: Qwen 3.8 27B Q2_K_XL 21 tok/s, 10 right, picture 13.7 s. Gemma 4 12B (QAT Q4_0) 38 tok/s, 10 right, 3.3 s.

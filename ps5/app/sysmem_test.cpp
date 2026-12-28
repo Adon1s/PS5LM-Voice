@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sysmem.hpp"
 
+#include <algorithm>
 #include <cstdio>
 
 using namespace ps5lm;
@@ -60,6 +61,47 @@ int main() {
     CHECK(sysmem_next_step(SysmemSpec{ 64, 16, 0, 0 }, 64, 64) == 0);
     CHECK(sysmem_next_step(SysmemSpec{ 512, 64, 0, 0 }, kSysmemBlindCap, 64) == 0);
     CHECK(sysmem_next_step(SysmemSpec{ 100, 64, 0, 0 }, 100, 64) == 0);  // no step past the request
+
+    // The PS5 running short with more than 512 borrowed. The limit test's own figures: 1,024 taken, 1,120, 1,152.
+    {
+        SwapWatch w;
+        CHECK(w.fell(0, 10030.4) == 0 && w.fell(1, 10030.4) == 0);
+        CHECK(w.fell(2, 10027.9) < kShortGone);
+        CHECK(w.fell(3, 10000.7) > kShortNote && w.fell(3.1, 10000.7) < kShortBack);
+        CHECK(w.fell(4, 9720) > kShortBack);      // the menus open
+        CHECK(w.fell(5, -1) > kShortBack);        // no answer: as before
+        CHECK(w.fell(70, 9720) > kShortBack);     // still in the last two minutes
+        CHECK(w.fell(131, 9720) < kShortGone);    // and then over
+        CHECK(w.fell(132, 10030) == 0 && w.fell(133, 10000) == 30);  // given back, and taken again
+    }
+    {   // A drift of 370 MiB in two days is no shortage, at any moment of it.
+        SwapWatch w;
+        double    most = 0;
+        for (int s = 0; s <= 2 * 86400; ++s) {
+            most = std::max(most, w.fell(s, 10399 - 370.0 * s / (2 * 86400)));
+        }
+        CHECK(most < kShortGone);
+    }
+    {   // 30 MiB in half a minute is seen wherever the minutes begin.
+        for (int from = 0; from < 180; ++from) {
+            SwapWatch w;
+            double    most = 0;
+            for (int s = 0; s < 300; ++s) {
+                most = std::max(most, w.fell(s, 10000 - std::clamp(s - from, 0, 32)));
+            }
+            CHECK(most >= kShortBack);
+        }
+    }
+    {   // borrow.txt
+        const BorrowNote none = parse_borrow_note(""), was = parse_borrow_note("short 1024\n"), back = parse_borrow_note("back 768");
+        CHECK(none.had == 0 && !none.back && was.had == 1024 && !was.back && back.had == 768 && back.back);
+        CHECK(borrow_note_text(none).empty() && borrow_note_text(was) == "short 1024\n" && borrow_note_text(back) == "back 768\n");
+        for (const char * bad : { "short", "back ", "1024", "short 0", "short 4096", "short -1", "short 1024 MB", "long 1024", "\n", " 5" }) {
+            CHECK(parse_borrow_note(bad).had == 0);
+        }
+        CHECK(borrow_after(1024, none, 512) == 1024 && borrow_after(1024, was, 512) == 512 && borrow_after(1024, back, 512) == 512);
+        CHECK(borrow_after(256, was, 512) == 256 && borrow_after(0, was, 512) == 0);
+    }
 
     // For the model: off unless env.txt gives a number, at most 1,024, and a wrong value is said and not used.
     CHECK(system_setting(nullptr, nullptr).mib == 0 && system_setting(nullptr, nullptr).note.empty());

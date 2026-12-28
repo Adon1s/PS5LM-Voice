@@ -107,6 +107,10 @@ PS5_HOST=<console IP> scripts/ps5lm-app.sh screenshot out.bmp
   own pool would have less than `PS5LM_SYSTEM_KEEP_MIB` (768) free in one block; a value above the pool's size, such
   as 99999, puts them there first. When the system uses 128 MiB more of its swap than at the start, the model takes
   no more; what it has there stays until it is unloaded. The memory lines in `app.log` show how much is in use.
+  - With more than 512 MB in use the app looks at the swap ten times a second. When it falls by 32 MiB within a minute or
+    two, the app loads the model again with 512 MB. From 8 MiB on it notes that in `borrow.txt`, so that a start after a
+    freeze takes 512 MB too. Setting the row again, or deleting the file, ends that. `PS5LM_SYSTEM_SHORT_TEST=40` in `env.txt`
+    tries it: 90 s after the start the swap seems to fall by 40 MiB, and the model gets 512 MB at most meanwhile.
   - Measured on a base PS5, 12.40 (2026-12-23): Qwen 3.8 27B UD-IQ3_XXS with its F16 projector at 8k ran with 508 MiB
     there, 25 photos at 12.0 s and text at 20.6 tok/s, also with the console's menus and Remote Play in use. All of
     it goes back when the app closes. The idle console spared about 1,024 MiB before it swapped; the menus and Remote

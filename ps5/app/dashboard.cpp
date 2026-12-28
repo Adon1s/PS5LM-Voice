@@ -3370,6 +3370,8 @@ void Dashboard::draw_settings(gfx::DrawList & l) const {
             } else if ((int) settings_.system_mib != system_now_mib_) {
                 help = (system_now_mib_ > 0 ? "Still " + now + " until the model loads again" :
                                               std::string("Not in use yet: it counts once a model loads")) + rest;
+            } else if (borrow_back_mib_ > 0 && system_now_mib_ > 0) {
+                help = "Back to " + now + ": the PS5 ran short of memory with " + mb(borrow_back_mib_) + " borrowed";
             } else if (system_now_mib_ > 0) {
                 help = "In use: " + now + " more for the model" + rest;
             }
@@ -3647,7 +3649,8 @@ void Dashboard::draw_borrow_warning(gfx::DrawList & l) const {
     };
     para("The PS5 needs part of this memory for its own menus and for Remote Play. If you open them while a large model "
          "runs, the PS5 can get very slow or freeze.", kInk);
-    para("After a freeze you have to restart it, and jailbreak it again.", kInk);
+    para("When memory runs short, the app loads the model again with " + mb(kSystemSafeMib) + ". That can come too late, and "
+         "after a freeze you have to restart the PS5 and jailbreak it again.", kInk);
     para(mb(kSystemSafeMib) + " is the most that was tested with the menus open.", kInk2);
     ui::HintLayout layout;
     layout.size = 32;

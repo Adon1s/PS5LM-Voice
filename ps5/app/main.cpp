@@ -1103,10 +1103,28 @@ int main(int, char **) {
     // PS5LM_SYSTEM_MIB in env.txt, which wins; off unless one asks. The size of a model's pieces is read when the GPU
     // opens, so a change applies at the next start, and every model load is one. Not for a worker: its memory belongs
     // to the controller's plan.
-    const ps5lm::SystemSetting system_memory =
+    ps5lm::SystemSetting system_memory =
         worker ? ps5lm::SystemSetting{}
                : ps5lm::system_setting(getenv("PS5LM_SYSTEM_MIB"), getenv("PS5LM_SYSTEM_KEEP_MIB"),
                                        load_settings(g_files.settings.c_str()).system_mib);
+    // The PS5 ran short with more than it can always spare (borrow.txt): 512 MB from here on, until the row is set again.
+    const std::string borrow_file = data_path("borrow.txt");
+    ps5lm::BorrowNote borrow_note = ps5lm::parse_borrow_note(read_text(borrow_file));
+    const bool        stepped_back = !worker && borrow_note.had > 0 && !borrow_note.back;
+    if (const int may = ps5lm::borrow_after(system_memory.mib, borrow_note, (int) kSystemSafeMib); may != system_memory.mib) {
+        ps5lm::log_line("system memory: %d MiB asked for (%s), %d given: the PS5 ran short of memory with %d MiB (borrow.txt)\n",
+                        system_memory.mib, system_memory.from.c_str(), may, borrow_note.had);
+        system_memory.mib = may;
+    }
+    if (stepped_back) {
+        Settings s = load_settings(g_files.settings.c_str());
+        if (s.system_mib > kSystemSafeMib) {
+            s.system_mib = kSystemSafeMib;
+            save_settings(g_files.settings.c_str(), s);
+        }
+        borrow_note.back = true;
+        write_whole(borrow_file, ps5lm::borrow_note_text(borrow_note));
+    }
     if (const uint64_t piece = ps5lm::system_piece_mib(system_memory.mib); piece > 0) {
         setenv("GGML_VK_SUBALLOCATION_BLOCK_SIZE", std::to_string(piece << 20).c_str(), 0);
     }
@@ -1439,11 +1457,26 @@ int main(int, char **) {
         ps5lm::system_memory_begin(system_memory);
         models.budget_gib += ps5lm::system_memory_limit_mib() / 1024.0;
         if (const int mib = ps5lm::system_memory_limit_mib(); mib > 0) {
-            char text[200];
-            std::snprintf(text, sizeof(text), "PS5LM Voice: the model may borrow up to %d MB of the PS5's memory. %s", mib,
-                          mib > (int) kSystemSafeMib ? "Opening the PS5's menus can freeze it. Close the app before rest mode"
-                                                     : "Close the app before rest mode");
+            char text[240];
+            if (stepped_back) {
+                std::snprintf(text, sizeof(text), "PS5LM Voice: the PS5 ran short of memory with %d MB borrowed, so the model gets "
+                                                  "%d MB now. You can change it in Settings > Screen and memory", borrow_note.had, mib);
+            } else {
+                std::snprintf(text, sizeof(text), "PS5LM Voice: the model may borrow up to %d MB of the PS5's memory. %s", mib,
+                              mib > (int) kSystemSafeMib ? "Opening the PS5's menus can freeze it. Close the app before rest mode"
+                                                         : "Close the app before rest mode");
+            }
             notify(text);
+        }
+        if (system_memory.mib > (int) kSystemSafeMib) {
+            const char * test = getenv("PS5LM_SYSTEM_SHORT_TEST");
+            ps5lm::system_memory_guard((int) kSystemSafeMib, [borrow_file, had = system_memory.mib](bool running_short) {
+                if (running_short) {
+                    write_whole(borrow_file, ps5lm::borrow_note_text({ had, false }));
+                } else {
+                    unlink(borrow_file.c_str());
+                }
+            }, test ? std::atof(test) : 0);
         }
 
         models.scan(stats);
@@ -1478,6 +1511,8 @@ int main(int, char **) {
             }
             if (!path.empty()) {
                 args = models.args_for(path, model_part);
+            } else if (stepped_back && !chosen.empty() && chosen[0] != "none") {
+                notify(("PS5LM Voice: " + base_name(chosen[0]) + " needs more memory than that, so it is not loaded").c_str());
             }
         }
         // A projector this llama.cpp cannot read stops the server (#15); the
@@ -1565,6 +1600,7 @@ int main(int, char **) {
     // PS5LM Voice: what the plans count of the system's memory: at first this start's, then what the next load gets.
     int planned_system_mib = ps5lm::system_memory_limit_mib();
     dash.set_system_memory(system_memory.mib, system_memory.from == "env.txt");
+    dash.set_borrow_back(borrow_note.had);
     // PS5LM Voice: not again in the middle of the guide: its download is in the app's storage already.
     const bool ask_storage = app_storage() && storage_choice().empty() && !dash.guiding();
     dash.set_storage(!app_storage(), app_storage_size() / 1073741824.0, ask_storage);
@@ -1672,6 +1708,18 @@ int main(int, char **) {
             log_memory("after the warm-up");
         }
         was_serving = serving;
+        // PS5LM Voice: the PS5 runs short with more than 512 MB borrowed: the same model again, with 512. borrow.txt is
+        // written already; the next start reads it.
+        if (n % 6 == 3 && restart_at == 0 && ps5lm::system_memory_short()) {
+            const std::string again = base_name(models.running);
+            if (read_lines(g_files.args).empty() && !models.running.empty()) {
+                std::ofstream(g_files.choice) << models.running << "\n";
+            }
+            ps5lm::log_line("the PS5 is short of memory: restarting to load %s with less of it\n", again.c_str());
+            dash.set_busy(again.empty() ? std::string("Starting again") : "Loading " + again + " again",
+                          "The PS5 ran short of memory, so the model gets less of it now");
+            restart_at = n + 3;
+        }
         // PS5LM Voice: the system's memory, once a second: no more for the model when the system runs short.
         if (n % 60 == 30 && !ps5lm::system_memory_watch().empty()) {
             notify("PS5LM Voice: the PS5 is short of memory, so the model takes no more of it. Close the PS5's menus, or borrow "
@@ -2048,6 +2096,10 @@ int main(int, char **) {
             // PS5LM Voice: a load restarts the app with the new amount, so the plans count it from here: a model that
             // needs it could not be loaded otherwise.
             const bool lent = was.system_mib != models.settings.system_mib && system_memory.from != "env.txt";
+            if (was.system_mib != models.settings.system_mib) {  // chosen again: what happened before is settled
+                unlink(borrow_file.c_str());
+                dash.set_borrow_back(0);
+            }
             if (lent) {
                 const int next = ps5lm::system_memory_allows((int) models.settings.system_mib);
                 models.budget_gib += (next - planned_system_mib) / 1024.0;

@@ -14,6 +14,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace ps5lm {
@@ -52,6 +53,43 @@ int         system_memory_allows(int mib);  // what a start asking for that much
 double      system_memory_used_mib();
 double      system_memory_total_mib();  // what it adds to the app's own memory now: the limit, or sysmem_total()'s less
 std::string system_memory_line();       // for the memory line in app.log; empty when off
+
+// ---- more than the PS5 can always spare -------------------------------------------------------------------------------
+//
+// With more than 512 MiB borrowed (kSystemSafeMib, settings.hpp) the PS5 can run short once its menus open. The model
+// keeps what it has, so the way out is to load it again with less. In the test of 2026-12-23 the free swap did not move
+// up to 1,024 MiB and fell by 3 MiB at 1,120; at 1,152 it fell by 30 and the system stood still for 3.7 s.
+
+constexpr double kShortNote = 8;   // MiB of swap taken in a minute or two: remember that the PS5 is running short
+constexpr double kShortGone = 4;   // under this it is over
+constexpr double kShortBack = 32;  // load the model again with less
+
+// How far the system's free swap fell in the last one to two minutes. Over days it falls too, by some 370 MiB on one
+// console, and that is no shortage.
+class SwapWatch {
+public:
+    double fell(double seconds, double free_mib);  // below 0: the console did not say
+
+private:
+    double since_ = -1, before_ = 0, here_ = 0, last_ = 0;
+};
+
+// borrow.txt, for the next start of the app. "short 1024": the PS5 was running short with 1,024 MiB borrowed when the app
+// ended, by loading again or by a freeze. "back 1024": a start has gone back to less since, until the row is set again.
+struct BorrowNote {
+    int  had  = 0;      // MiB borrowed then; 0: nothing to say
+    bool back = false;  // a start has gone back already
+};
+BorrowNote  parse_borrow_note(const std::string & text);
+std::string borrow_note_text(const BorrowNote & note);
+int         borrow_after(int mib, const BorrowNote & note, int safe_mib);  // what a start may ask for
+
+// Watches the swap on a thread of its own while the model has more than safe_mib; only for a start that may use more.
+// `note` is called there: true when the PS5 runs short, false when that is over. `pretend` (MiB, PS5LM_SYSTEM_SHORT_TEST
+// in env.txt) tests it: 90 s after the start the swap seems to fall by that much. The model then gets safe_mib at most, so
+// the PS5 is not short of anything.
+void system_memory_guard(int safe_mib, std::function<void(bool)> note, double pretend = 0);
+bool system_memory_short();  // true once: time to load the model again with less
 
 // ---- the test ---------------------------------------------------------------------------------------------------------
 
