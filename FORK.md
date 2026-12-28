@@ -481,6 +481,11 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     for a shortage, said so and lent nothing, also in the first 1.0 and in 1.0.1. The old limit of 128 now counts from there too.
   - For the load itself the note says `loading 1024` until it has ended. A start that finds it goes back to 512 as well.
   - Host tests: `sysmem_test.cpp`, with the figures of the limit test.
+  - Checked on the console, firmware 12.40 (build `d3b00aa`, 2026-12-28), Q2_K_XL with images at 8k, with the test switch: 1,024
+    chosen in Settings, `loading 1024` on the drive until the model was ready. 60 s later the app restarted by itself, and the
+    model answered again 21 s after that with 512, which Settings then showed with the reason. As with a freeze, a start that found
+    `short 1024` took 512. The note went away by itself when the pretended shortage was over.
+  - With 1,024 to borrow and Q2_K_XL, which needs none of it: 1,078 / 1,132 MiB free when ready, as with 512.
 - 2026-12-25 (in 1.0, branch `voice/1.1`): Gemma 4 in the guide, in place of Qwen 3.5 9B and 0.8B.
   - Measured on the console, firmware 12.40, 2026-12-25, 8k context, thinking off, the same ten short questions and one test
     picture for each: Qwen 3.8 27B Q2_K_XL 21 tok/s, 10 right, picture 13.7 s. Gemma 4 12B (QAT Q4_0) 38 tok/s, 10 right, 3.3 s.
@@ -491,7 +496,11 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     with the model alone (`Guide::complete`). `list_ggufs` watches the projectors too.
   - A file that ends inside its tensor list is told from a whole one (`parse_model_info`): with the first 2 KB of a projector
     there, the guide would have gone on. Checked with real files, cut at six lengths.
-  - Host tests: `guide_test.cpp`, `model_plan_voice_test.cpp`. Not tried on the console yet.
+  - Host tests: `guide_test.cpp`, `model_plan_voice_test.cpp`.
+  - Checked on the console, firmware 12.40, offline, in the first-start test (build `d3b00aa`, 2026-12-28), Gemma 4 E2B over FTP:
+    the guide asked for both files, counted the model in, and with only that one there named the projector and offered to go on
+    without images. With the projector there it went on by itself, and the model loaded with images: 9 of 10 right, picture in
+    1.2 s. The guide's own download has not been tried on a console.
 - 2026-12-25 (in 1.0, branch `voice/merge-0.13`): PS5LM v0.13.0 merged. llama.cpp stays at `d2bceda3d`; 11 files conflicted.
   - The planner: PS5LM now switches a model's built-in draft (MTP) on when it fits. This fork leaves the draft's layers out of
     the weights, so they count again when it is on, and it needs 0.4 GiB more to spare than PS5LM asks for, since the reserve
@@ -501,4 +510,6 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   - Settings > Chat has a fifth row, the API key. The Home chat and the vision warm-up send it like the app's other requests.
   - PS5LM now warms the vision encoder itself (`patches/0021`, from this fork, cobanov/PS5LM#111). The app's own warm-up stays
     until a console has shown that the memory is as good without it.
-  - Not tried on the console yet.
+  - Checked on the console, firmware 12.40 (build `d3b00aa`, 2026-12-28), Q2_K_XL with images at 8k: 1,080 / 1,134 MiB free when
+    ready and 830 to 862 / 959 to 975 after the warm-up. 24 photos were given a wear score from 0 to 3, twice on 1.0.1 and twice on this: any two
+    runs agree on 21 to 23 of them and are one apart on the rest, whichever versions they are from. 11.9 s a photo, as before.
