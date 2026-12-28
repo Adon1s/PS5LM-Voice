@@ -392,7 +392,7 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     answered as before, and closing the app gave the borrowed memory back. The in-app advice to close it first stays
     until a long sleep has been tried.
   - Not tried: a long sleep, hours of use, a game beside it, a PS5 Pro.
-- 2026-12-23 (**PS5LM Voice 1.0**, version `1.0.0`, built on PS5LM v0.12.0): the app has a version of its own, sends
+- 2026-12-23 (**PS5LM Voice 1.0**, version `1.0.0`, then built on PS5LM v0.12.0): the app has a version of its own, sends
   what you say when you let go of L2, and guides a new user from an empty console to talking.
   - Send on release: the transcript lands in the message box, a ring counts down three seconds, and it goes. Circle
     keeps it in the box, R2 sends at once, any other button or page stops the wait; talking more waits for all of it.
@@ -447,10 +447,8 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     note on Home, and choosing 512 MB again asked again.
   - Not seen on the console: the total going down when the system runs short, the question for a model that would no longer
     fit, and a reload without `app-args.txt`.
-- 2026-12-25: **PS5LM Voice 1.0 released**, [voice-v1.0.0](https://github.com/Adon1s/PS5LM-Voice/releases/tag/voice-v1.0.0),
-  from `a34a3f3`.
-- 2026-12-25 (version `1.0.1`, branch `voice/fix-gemma`): three fixes from PS5LM 0.13.0, by Mert Cobanov. The rest of 0.13.0 is
-  not merged yet.
+- 2026-12-25: a first PS5LM Voice 1.0 came out, from `a34a3f3`. The one 1.0 replaces it.
+- 2026-12-25 (in 1.0, branch `voice/fix-gemma`): three fixes from PS5LM 0.13.0, by Mert Cobanov.
   - `95ce915`: `patches/0012` keeps the attention mask on the host for Gemma 4. llama.cpp drops tokens before the layers that
     share a cache (E2B and E4B have them, the 12B does not) and copies their mask rows on the host, so with the mask on the
     GPU the app ended at `gemma4.cpp:643` while the model loaded. Seen on the console with Gemma 4 E2B on 1.0.
@@ -463,9 +461,8 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     (QAT Q4_0) ran on 1.0 already: 38 tok/s. A request under the name `evil.example`: 200 on 1.0, 403 now; by the IP address
     and as `ps5.local` 200 as before. Q2_K_XL has as much free as before when ready.
   - Not tried on the console: another website with the file tools off, and a name let in through `LLAMA_ARG_CORS_ORIGINS`.
-- 2026-12-25: **PS5LM Voice 1.0.1 released**, [voice-v1.0.1](https://github.com/Adon1s/PS5LM-Voice/releases/tag/voice-v1.0.1),
-  from `330eadd`.
-- 2026-12-25 (version `1.1.0`, branch `voice/borrow-1024`): Borrow system memory offers 768 and 1,024 MB as well, after a warning.
+- 2026-12-25: a 1.0.1 came out, from `330eadd`. The one 1.0 replaces it too, with all that follows.
+- 2026-12-25 (in 1.0, branch `voice/borrow-1024`): Borrow system memory offers 768 and 1,024 MB as well, after a warning.
   - Why there is a warning: on 12.40 an idle PS5 spared about 1,024 MiB before it swapped (one test with the `sysmem` test,
     not with a model in it, 2026-12-23), and at 1,152 one step took 3.7 s instead of 4 ms. The console's menus and Remote
     Play take about 310 of it, so above about 700 they can push it into swap. The memory is locked: the app stops taking
@@ -481,7 +478,7 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
     finds the file, whichever way the last one ended, saves 512 in Settings and says why.
   - Only a quick fall counts (`SwapWatch`): over days the swap fills by itself, some 370 MiB on this console.
   - Host tests: `sysmem_test.cpp`, with the figures of the limit test.
-- 2026-12-25 (version `1.1.0`, branch `voice/1.1`): Gemma 4 in the guide, in place of Qwen 3.5 9B and 0.8B.
+- 2026-12-25 (in 1.0, branch `voice/1.1`): Gemma 4 in the guide, in place of Qwen 3.5 9B and 0.8B.
   - Measured on the console, firmware 12.40, 2026-12-25, 8k context, thinking off, the same ten short questions and one test
     picture for each: Qwen 3.8 27B Q2_K_XL 21 tok/s, 10 right, picture 13.7 s. Gemma 4 12B (QAT Q4_0) 38 tok/s, 10 right, 3.3 s.
     Gemma 4 E4B (Q4_0) 74 tok/s, 9 right, 1.8 s. Gemma 4 E2B (QAT Q4_0) 116 tok/s, 9 right, 1.2 s. All read the picture right.
@@ -492,7 +489,7 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   - A file that ends inside its tensor list is told from a whole one (`parse_model_info`): with the first 2 KB of a projector
     there, the guide would have gone on. Checked with real files, cut at six lengths.
   - Host tests: `guide_test.cpp`, `model_plan_voice_test.cpp`. Not tried on the console yet.
-- 2026-12-25 (version `1.1.0`, branch `voice/merge-0.13`): PS5LM v0.13.0 merged. llama.cpp stays at `d2bceda3d`; 11 files conflicted.
+- 2026-12-25 (in 1.0, branch `voice/merge-0.13`): PS5LM v0.13.0 merged. llama.cpp stays at `d2bceda3d`; 11 files conflicted.
   - The planner: PS5LM now switches a model's built-in draft (MTP) on when it fits. This fork leaves the draft's layers out of
     the weights, so they count again when it is on, and it needs 0.4 GiB more to spare than PS5LM asks for, since the reserve
     here is that much smaller. Seven plans of real files (Qwen 3.8 27B, Qwen 3.5 0.8B, Gemma 4 12B and E2B, two budgets) are as

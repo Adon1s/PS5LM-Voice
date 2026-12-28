@@ -5,41 +5,13 @@ Versions follow [semver](https://semver.org). The app's version is set in
 `v<version>` and ships `ps5lm-app-v<version>.zip` (see `scripts/release-app.sh`).
 v0.1.x are the upstream payload releases by cobanov.
 
-## [1.1.0] - PS5LM Voice
-
-Built on PS5LM 0.13.0: everything in its section below is in here too, such as an optional API key (Settings > Chat)
-and a prompt cache on the drive that survives a restart.
-
-### Added
-- **Gemma 4 12B and Gemma 4 E2B** are suggested, Google's own 4-bit files with their image projectors, and the
-  first-start guide offers them beside Qwen 3.8 27B, in place of Qwen 3.5 9B and 0.8B. Both read images. Measured on a
-  PS5: 38 and 116 tokens a second.
-- The guide knows that a model that reads images is two files. It downloads both before it loads the model; without
-  internet it asks for both, says when only one of them came, and can go on without images.
-- Settings > Borrow system memory goes up to 1,024 MB (13.3 GB in all). Above 512 MB the app warns first: the PS5 can
-  freeze when its menus or Remote Play need that memory.
-
-### Changed
-- A projector that is still being copied, or was cut short, is not used: the model reads text only until all of it is
-  there. Before, loading it failed first.
-
-## [1.0.1] - PS5LM Voice
-
-Three fixes from PS5LM 0.13.0, by Mert Cobanov. The app is still built on 0.12.0.
-
-### Fixed
-- **Gemma 4 E4B and E2B load again.** The app ended while it loaded one of them: their graph needs the attention mask in
-  the console's normal memory, and PS5LM makes it on the GPU. Gemma 4 12B was not affected.
-- **Other websites cannot use the console from your browser.** With the file tools off, any page could send chats and read
-  the answers. With them on, a page could still get in, file tools included, by pointing its own name at the console's
-  address. The console now answers browsers only from its own page, and only under its IP address or a local name (`ps5`,
-  `.local`, `.lan`, `.home.arpa`, `.ts.net` and similar). `LLAMA_ARG_CORS_ORIGINS` in `env.txt` lets another address in.
-
 ## [1.0.0] - PS5LM Voice
 
-PS5LM Voice has versions of its own from here on. 1.0.0 is built on PS5LM 0.12.0;
-everything the fork changed before it is in [FORK.md](FORK.md). The sections below are
-PS5LM's.
+PS5LM Voice has versions of its own from here on. 1.0.0 is built on PS5LM 0.13.0: everything in its section below is in
+here too, such as an optional API key (Settings > Chat) and a prompt cache on the drive that survives a restart.
+Everything the fork changed before is in [FORK.md](FORK.md). The sections below are PS5LM's.
+
+It replaces a first 1.0 and a 1.0.1 of 2026-12-25.
 
 ### Added
 - **What you say sends itself when you let go of L2.** The words show in the message
@@ -47,17 +19,29 @@ PS5LM's.
   Chat > Send when you let go of L2 turns it off.
 - **A guide on the first start**, on a console with no models: pick one of three, try
   the microphone while it downloads, say whether the screen may sleep. The model then
-  loads by itself. On a PS5 without internet it says which file to get on a PC and
-  where to put it, and goes on when the file is there. Square skips it; Settings > Startup runs it again. If you use the
+  loads by itself. On a PS5 without internet it says which files to get on a PC and
+  where to put them, and goes on when they are there. Square skips it; Settings > Startup runs it again. If you use the
   app already, you will not see it.
+- **Gemma 4 12B and Gemma 4 E2B** are suggested, Google's own 4-bit files with their image projectors, and the guide
+  offers them beside Qwen 3.8 27B. Both read images. Measured on a PS5: 38 and 116 tokens a second.
+- The guide knows that a model that reads images is two files. It downloads both before it loads the model; without
+  internet it asks for both, says when only one of them came, and can go on without images.
+- **Settings > Borrow system memory goes up to 1,024 MB** (13.3 GB in all). Above 512 MB the app warns first: the PS5 can
+  freeze when its menus or Remote Play need that memory. When it runs short, the app loads the model again with 512 MB by
+  itself, and after a freeze the next start uses 512 MB too.
 
 ### Changed
 - Home with no models offers to get one, and goes to the suggested ones.
-- A model file that is still being copied, or was cut short, is not offered for loading.
+- A model file that is still being copied, or was cut short, is not offered for loading. A projector like that is not
+  used: the model reads text only until all of it is there.
 - The memory total on Home, in Settings and on the Console page counts what the model may borrow of the PS5's own
   memory (Settings > Borrow system memory): 12.8 GB with 512 MB, not 12.3, and says "with 512 MB extra". A change there
   counts once the model loads again, so the app offers to do that right away; later, a note says what the total will be.
   If the PS5 runs short and lends no more, the total goes down to what the model has.
+
+### Fixed
+- **Gemma 4 E4B and E2B load again**, and **other websites cannot use the console from your browser**: both from PS5LM
+  0.13.0, by Mert Cobanov, and both missing in the first 1.0. See its section below.
 
 ## [Unreleased]
 

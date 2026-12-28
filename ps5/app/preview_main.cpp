@@ -1003,7 +1003,7 @@ int main(int argc, char ** argv) {
     step(30, {}, false);
     shot("15-settings-system-1024-on");
     // The PS5 ran short of memory with that: back to 512.
-    Settings less = settings;
+    ps5lm::Settings less = settings;
     less.system_mib = 512;
     dash.set_settings(less);
     dash.set_system_memory(512, false);
