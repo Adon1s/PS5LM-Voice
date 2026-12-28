@@ -83,8 +83,12 @@ class Dashboard {
     }
     // PS5LM Voice: what the next load may borrow, MiB, once Settings changed it; -1 while it is what this start may.
     void set_system_next(int mib) { system_next_mib_ = mib; }
-    // PS5LM Voice: the PS5 ran short of memory with this much borrowed, MiB, so the app went back to 512; 0: it did not.
-    void set_borrow_back(int had_mib) { borrow_back_mib_ = had_mib; }
+    // PS5LM Voice: why the app went back to 512: the PS5 ran short of memory with this much to borrow, MiB, or a load with
+    // it did not finish. 0: it did not go back.
+    void set_borrow_back(int had_mib, bool loading) {
+        borrow_back_mib_ = had_mib;
+        borrow_back_loading_ = loading;
+    }
     std::string memory_note() const;  // beside "Memory": "12.8 GB after a reload", "with 512 MB extra", or empty
     bool asks_reload() const { return reload_dialog_; }
     bool warns_borrow() const { return borrow_warning_ != 0; }
@@ -328,6 +332,7 @@ class Dashboard {
     int   system_now_mib_ = 0;      // PS5LM Voice: set_system_memory()
     int   system_next_mib_ = -1;    // PS5LM Voice: set_system_next()
     int   borrow_back_mib_ = 0;     // PS5LM Voice: set_borrow_back()
+    bool  borrow_back_loading_ = false;
     uint32_t borrow_warning_ = 0;   // PS5LM Voice: this much may freeze the PS5: not saved until it is accepted
     bool  ask_reload_ = false;      // PS5LM Voice: an amount to borrow was just chosen
     bool  reload_dialog_ = false;   // ... and only counts once the model loads again: now, or later

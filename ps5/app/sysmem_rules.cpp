@@ -105,23 +105,21 @@ double SwapWatch::fell(double seconds, double free_mib) {
 }
 
 BorrowNote parse_borrow_note(const std::string & text) {
-    BorrowNote   n;
-    const size_t space = text.find(' ');
-    const std::string word = text.substr(0, space);
-    if (space == std::string::npos || (word != "short" && word != "back")) {
-        return n;
+    std::string  line = text.substr(0, text.find_first_of("\r\n"));
+    const bool   back = line.rfind("back ", 0) == 0;
+    line.erase(0, back ? 5 : 0);
+    const size_t space = line.find(' ');
+    const std::string word = line.substr(0, space);
+    if (space == std::string::npos || (word != "short" && word != "loading")) {
+        return {};
     }
-    const std::string rest = text.substr(space + 1, text.find_first_of("\r\n", space) - space - 1);
-    const int mib = whole(rest.c_str());
-    if (mib > 0 && mib <= kSystemMibMax) {
-        n.had = mib;
-        n.back = word == "back";
-    }
-    return n;
+    const int mib = whole(line.c_str() + space + 1);
+    return mib > 0 && mib <= kSystemMibMax ? BorrowNote{ mib, word == "loading", back } : BorrowNote{};
 }
 
 std::string borrow_note_text(const BorrowNote & note) {
-    return note.had <= 0 ? std::string() : (note.back ? "back " : "short ") + std::to_string(note.had) + "\n";
+    return note.had <= 0 ? std::string() : std::string(note.back ? "back " : "") + (note.loading ? "loading " : "short ") +
+                                               std::to_string(note.had) + "\n";
 }
 
 int borrow_after(int mib, const BorrowNote & note, int safe_mib) {

@@ -247,6 +247,17 @@ std::string open_data(const std::string & title) {
     return std::string("closed (") + strerror(err) + "), the HEN did not open it";
 }
 
+// PS5LM Voice: borrow.txt while a load with more than 512 MB to borrow is on its way (sysmem.hpp), empty when none is. Set
+// before the server's thread starts, and cleared by the main loop.
+std::string g_borrow_loading;
+
+void borrow_load_ended() {
+    if (!g_borrow_loading.empty()) {
+        unlink(g_borrow_loading.c_str());
+        g_borrow_loading.clear();
+    }
+}
+
 // A quit request from the PC (scripts/ps5lm-app.sh close): the app ends
 // itself the way the system expects; killing a title that is rendering has
 // been followed by lost consoles (ps5-homebrew-ui's AGENTS.md).
@@ -255,6 +266,7 @@ void quit_if_asked() {
         return;
     }
     unlink(g_files.quit.c_str());
+    borrow_load_ended();
     ps5lm::log_line("quit requested\n");
     std::fflush(nullptr);
     log_sink_flush(1000);
@@ -1112,8 +1124,9 @@ int main(int, char **) {
     ps5lm::BorrowNote borrow_note = ps5lm::parse_borrow_note(read_text(borrow_file));
     const bool        stepped_back = !worker && borrow_note.had > 0 && !borrow_note.back;
     if (const int may = ps5lm::borrow_after(system_memory.mib, borrow_note, (int) kSystemSafeMib); may != system_memory.mib) {
-        ps5lm::log_line("system memory: %d MiB asked for (%s), %d given: the PS5 ran short of memory with %d MiB (borrow.txt)\n",
-                        system_memory.mib, system_memory.from.c_str(), may, borrow_note.had);
+        ps5lm::log_line("system memory: %d MiB asked for (%s), %d given: %s with %d MiB (borrow.txt)\n", system_memory.mib,
+                        system_memory.from.c_str(), may,
+                        borrow_note.loading ? "the last load did not finish" : "the PS5 ran short of memory", borrow_note.had);
         system_memory.mib = may;
     }
     if (stepped_back) {
@@ -1459,8 +1472,9 @@ int main(int, char **) {
         if (const int mib = ps5lm::system_memory_limit_mib(); mib > 0) {
             char text[240];
             if (stepped_back) {
-                std::snprintf(text, sizeof(text), "PS5LM Voice: the PS5 ran short of memory with %d MB borrowed, so the model gets "
-                                                  "%d MB now. You can change it in Settings > Screen and memory", borrow_note.had, mib);
+                std::snprintf(text, sizeof(text), "PS5LM Voice: %s with %d MB borrowed, so the model gets %d MB now. You can change "
+                                                  "it in Settings > Screen and memory",
+                              borrow_note.loading ? "the last load did not finish" : "the PS5 ran short of memory", borrow_note.had, mib);
             } else {
                 std::snprintf(text, sizeof(text), "PS5LM Voice: the model may borrow up to %d MB of the PS5's memory. %s", mib,
                               mib > (int) kSystemSafeMib ? "Opening the PS5's menus can freeze it. Close the app before rest mode"
@@ -1472,7 +1486,7 @@ int main(int, char **) {
             const char * test = getenv("PS5LM_SYSTEM_SHORT_TEST");
             ps5lm::system_memory_guard((int) kSystemSafeMib, [borrow_file, had = system_memory.mib](bool running_short) {
                 if (running_short) {
-                    write_whole(borrow_file, ps5lm::borrow_note_text({ had, false }));
+                    write_whole(borrow_file, ps5lm::borrow_note_text({ had, false, false }));
                 } else {
                     unlink(borrow_file.c_str());
                 }
@@ -1532,6 +1546,11 @@ int main(int, char **) {
             // server reads LLAMA_INTROSPECT when its thread starts, below. The
             // setting wins over env.txt, so the row always says what the server does.
             setenv("LLAMA_INTROSPECT", models.settings.introspect ? "1" : "0", 1);
+            // PS5LM Voice: on the drive before the load, off it once the load has ended one way or the other.
+            if (system_memory.mib > (int) kSystemSafeMib) {
+                write_whole(borrow_file, ps5lm::borrow_note_text({ system_memory.mib, true, false }));
+                g_borrow_loading = borrow_file;
+            }
             models.start(path, args, stats, model_part);
         } else {
             stats.set_state(ServerState::no_model);
@@ -1600,7 +1619,7 @@ int main(int, char **) {
     // PS5LM Voice: what the plans count of the system's memory: at first this start's, then what the next load gets.
     int planned_system_mib = ps5lm::system_memory_limit_mib();
     dash.set_system_memory(system_memory.mib, system_memory.from == "env.txt");
-    dash.set_borrow_back(borrow_note.had);
+    dash.set_borrow_back(borrow_note.had, borrow_note.loading);
     // PS5LM Voice: not again in the middle of the guide: its download is in the app's storage already.
     const bool ask_storage = app_storage() && storage_choice().empty() && !dash.guiding();
     dash.set_storage(!app_storage(), app_storage_size() / 1073741824.0, ask_storage);
@@ -1677,6 +1696,7 @@ int main(int, char **) {
         Live live = stats.snapshot();
         if (g_server_rc >= 0 && live.state != ServerState::failed && live.state != ServerState::no_model) {
             stats.set_state(ServerState::failed);
+            borrow_load_ended();
             const bool projector = std::find(g_server_args.begin(), g_server_args.end(), "--mmproj") != g_server_args.end();
             if (live.state == ServerState::loading && projector && restart_at == 0) {
                 std::ofstream(g_files.choice) << models.running << "\n";
@@ -1692,6 +1712,8 @@ int main(int, char **) {
         const bool serving = live.state == ServerState::ready || live.state == ServerState::generating;
         if (serving && !was_serving) {
             notify(live.decision.empty() ? "PS5LM Voice: ready, chat in a browser on this network" : "PS5LM Voice: ready for decisions at /v1/systemone");
+            borrow_load_ended();
+            ps5lm::system_memory_ready();
             log_memory("when ready");  // the weights, the cache and the compute buffers are all allocated by now
             // PS5LM Lean: the vision encoder's buffers sized once, at the cap (vision_warmup.hpp).
             if (!warmup_started) {
@@ -1891,6 +1913,7 @@ int main(int, char **) {
         if (restart_at != 0 && n >= restart_at) {
             std::fflush(nullptr);
             models.stop();
+            borrow_load_ended();  // a load stopped on purpose
             log_sink_flush(1000);
             sceSystemServiceLoadExec("/app0/eboot.bin", nullptr);
         }
@@ -2098,7 +2121,7 @@ int main(int, char **) {
             const bool lent = was.system_mib != models.settings.system_mib && system_memory.from != "env.txt";
             if (was.system_mib != models.settings.system_mib) {  // chosen again: what happened before is settled
                 unlink(borrow_file.c_str());
-                dash.set_borrow_back(0);
+                dash.set_borrow_back(0, false);
             }
             if (lent) {
                 const int next = ps5lm::system_memory_allows((int) models.settings.system_mib);

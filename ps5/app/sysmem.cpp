@@ -49,6 +49,7 @@ std::atomic<bool> g_running{ false };
 std::atomic<int>  g_limit_mib{ 0 };
 std::atomic<bool> g_no_more{ false };
 SysmemReading     g_start;
+std::atomic<bool> g_ready{ false };  // the model is: the swap counts from here
 std::atomic<bool> g_short{ false };  // the guard: the model should load again with less
 
 std::atomic<bool> g_stop{ false };  // the request "stop"
@@ -206,8 +207,19 @@ void system_memory_begin(const SystemSetting & setting) {
              g_start.swap_free);
 }
 
+void system_memory_ready() {
+    if (g_limit_mib == 0 || g_ready) {
+        return;
+    }
+    const double free = read_now().swap_free;
+    log_line("system memory: the model is ready with %.0f MiB of it; the system's free swap is %.0f MiB, %.0f less than before "
+             "the load\n", system_memory_used_mib(), free, g_start.swap_free - free);
+    g_start.swap_free = free;
+    g_ready = true;
+}
+
 std::string system_memory_watch() {
-    if (g_limit_mib == 0 || g_no_more) {
+    if (g_limit_mib == 0 || g_no_more || !g_ready) {
         return {};
     }
     SysmemReading start, now = read_now();
@@ -228,17 +240,20 @@ void system_memory_guard(int safe_mib, std::function<void(bool)> note, double pr
     }
     if (pretend > 0) {
         radv_ps5_system_memory((uint64_t) safe_mib << 20, (uint64_t) kSystemKeepMib << 20);
-        log_line("system memory: PS5LM_SYSTEM_SHORT_TEST: the model gets %d MiB at most, and in 90 s the swap seems to fall by "
-                 "%.0f MiB\n", safe_mib, pretend);
+        log_line("system memory: PS5LM_SYSTEM_SHORT_TEST: the model gets %d MiB at most, and 60 s after it is ready the swap "
+                 "seems to fall by %.0f MiB\n", safe_mib, pretend);
     }
     std::thread([safe_mib, note = std::move(note), pretend] {
+        while (!g_ready) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
         const auto start = std::chrono::steady_clock::now();
         SwapWatch  watch;
         bool       noted = false;
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             const double seconds = ms_since(start) / 1000;
-            const bool   test = pretend > 0 && seconds >= 90;
+            const bool   test = pretend > 0 && seconds >= 60;
             const double free = read_now().swap_free;
             // Watched all the time, so that the figure is right once the model takes more.
             const double fell = watch.fell(seconds, test && free >= 0 ? free - pretend : free);

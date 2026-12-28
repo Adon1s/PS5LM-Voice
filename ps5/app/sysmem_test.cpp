@@ -93,10 +93,16 @@ int main() {
         }
     }
     {   // borrow.txt
-        const BorrowNote none = parse_borrow_note(""), was = parse_borrow_note("short 1024\n"), back = parse_borrow_note("back 768");
-        CHECK(none.had == 0 && !none.back && was.had == 1024 && !was.back && back.had == 768 && back.back);
-        CHECK(borrow_note_text(none).empty() && borrow_note_text(was) == "short 1024\n" && borrow_note_text(back) == "back 768\n");
-        for (const char * bad : { "short", "back ", "1024", "short 0", "short 4096", "short -1", "short 1024 MB", "long 1024", "\n", " 5" }) {
+        const BorrowNote none = parse_borrow_note(""), was = parse_borrow_note("short 1024\n"), back = parse_borrow_note("back short 768");
+        const BorrowNote load = parse_borrow_note("loading 1024\r\n"), both = parse_borrow_note("back loading 1024");
+        CHECK(none.had == 0 && was.had == 1024 && !was.back && !was.loading && back.had == 768 && back.back && !back.loading);
+        CHECK(load.had == 1024 && load.loading && !load.back && both.had == 1024 && both.loading && both.back);
+        CHECK(borrow_note_text(none).empty());
+        for (const char * text : { "short 1024\n", "back short 768\n", "loading 1024\n", "back loading 1024\n" }) {
+            CHECK(borrow_note_text(parse_borrow_note(text)) == text);
+        }
+        for (const char * bad : { "short", "back ", "back 1024", "back back short 1", "1024", "short 0", "short 4096", "short -1",
+                                  "short 1024 MB", "long 1024", "\n", " 5", "\nshort 1024" }) {
             CHECK(parse_borrow_note(bad).had == 0);
         }
         CHECK(borrow_after(1024, none, 512) == 1024 && borrow_after(1024, was, 512) == 512 && borrow_after(1024, back, 512) == 512);

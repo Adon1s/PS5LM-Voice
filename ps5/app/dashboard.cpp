@@ -3371,7 +3371,8 @@ void Dashboard::draw_settings(gfx::DrawList & l) const {
                 help = (system_now_mib_ > 0 ? "Still " + now + " until the model loads again" :
                                               std::string("Not in use yet: it counts once a model loads")) + rest;
             } else if (borrow_back_mib_ > 0 && system_now_mib_ > 0) {
-                help = "Back to " + now + ": the PS5 ran short of memory with " + mb(borrow_back_mib_) + " borrowed";
+                help = "Back to " + now + ": " + (borrow_back_loading_ ? "the last load with " + mb(borrow_back_mib_) + " did not finish" :
+                                                 "the PS5 ran short of memory with " + mb(borrow_back_mib_) + " borrowed");
             } else if (system_now_mib_ > 0) {
                 help = "In use: " + now + " more for the model" + rest;
             }

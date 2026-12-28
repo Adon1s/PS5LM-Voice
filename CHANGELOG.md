@@ -42,6 +42,8 @@ It replaces a first 1.0 and a 1.0.1 of 2026-12-25.
 ### Fixed
 - **Gemma 4 E4B and E2B load again**, and **other websites cannot use the console from your browser**: both from PS5LM
   0.13.0, by Mert Cobanov, and both missing in the first 1.0. See its section below.
+- **No false "short of memory" while a model loads.** With system memory lent, the first 1.0 and 1.0.1 could say that the
+  PS5 is short of memory during the load, and lend nothing, because the console was only moving idle programs to its swap.
 
 ## [Unreleased]
 

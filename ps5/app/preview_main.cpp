@@ -1007,12 +1007,15 @@ int main(int argc, char ** argv) {
     less.system_mib = 512;
     dash.set_settings(less);
     dash.set_system_memory(512, false);
-    dash.set_borrow_back(1024);
+    dash.set_borrow_back(1024, false);
     g_system_total_gib = 0.5;
     g_system_gib = 508.0 / 1024;
     step(30, {}, false);
     shot("15-settings-system-1024-back");
-    dash.set_borrow_back(0);
+    dash.set_borrow_back(1024, true);
+    step(10, {}, false);
+    shot("15-settings-system-1024-back-loading");
+    dash.set_borrow_back(0, false);
     dash.set_system_memory(0, false);
     g_system_gib = g_system_total_gib = 0;
     dash.set_settings(settings);

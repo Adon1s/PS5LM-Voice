@@ -46,7 +46,10 @@ int system_piece_mib(int mib);
 
 // Lets the driver use that much, after a first look at the system's swap. Once, when the GPU is open.
 void system_memory_begin(const SystemSetting & setting);
-// The main loop's, once a second: takes no more when the system has started swapping. Then, once, why.
+// The model is ready: from here on the swap counts. While its file is read, the console moves its idle programs to the swap,
+// 366 MiB in five seconds on 12.40 (2026-12-28) with nothing borrowed at all, and that is no shortage.
+void        system_memory_ready();
+// The main loop's, once a second: takes no more when the system has started swapping since. Then, once, why.
 std::string system_memory_watch();
 int         system_memory_limit_mib();  // what the model may use, 0 when off; it stays when no more is taken
 int         system_memory_allows(int mib);  // what a start asking for that much would give now, for the plans
@@ -74,20 +77,22 @@ private:
     double since_ = -1, before_ = 0, here_ = 0, last_ = 0;
 };
 
-// borrow.txt, for the next start of the app. "short 1024": the PS5 was running short with 1,024 MiB borrowed when the app
-// ended, by loading again or by a freeze. "back 1024": a start has gone back to less since, until the row is set again.
+// borrow.txt, for the next start of the app. "loading 1024": a load with 1,024 MiB to borrow has not finished; "short 1024":
+// the PS5 was running short with that much when the app ended, by loading again or by a freeze. With "back " before it, a
+// start has gone back to less since, until the row is set again.
 struct BorrowNote {
-    int  had  = 0;      // MiB borrowed then; 0: nothing to say
-    bool back = false;  // a start has gone back already
+    int  had     = 0;      // MiB it could borrow then; 0: nothing to say
+    bool loading = false;  // the load did not finish; else the PS5 ran short
+    bool back    = false;  // a start has gone back already
 };
 BorrowNote  parse_borrow_note(const std::string & text);
 std::string borrow_note_text(const BorrowNote & note);
 int         borrow_after(int mib, const BorrowNote & note, int safe_mib);  // what a start may ask for
 
-// Watches the swap on a thread of its own while the model has more than safe_mib; only for a start that may use more.
-// `note` is called there: true when the PS5 runs short, false when that is over. `pretend` (MiB, PS5LM_SYSTEM_SHORT_TEST
-// in env.txt) tests it: 90 s after the start the swap seems to fall by that much. The model then gets safe_mib at most, so
-// the PS5 is not short of anything.
+// Watches the swap on a thread of its own, once the model is ready and while it has more than safe_mib; only for a start
+// that may use more. `note` is called there: true when the PS5 runs short, false when that is over. `pretend` (MiB,
+// PS5LM_SYSTEM_SHORT_TEST in env.txt) tests it: 60 s after the model is ready the swap seems to fall by that much. The model
+// then gets safe_mib at most, so the PS5 is not short of anything.
 void system_memory_guard(int safe_mib, std::function<void(bool)> note, double pretend = 0);
 bool system_memory_short();  // true once: time to load the model again with less
 

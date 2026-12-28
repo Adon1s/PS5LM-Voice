@@ -476,7 +476,10 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   - `system_memory_guard` watches on a thread of its own, ten times a second. 8 MiB of swap in a minute or two:
     `borrow.txt` says so, on the drive before anything else happens. 32: the app restarts and loads the same model. The next start
     finds the file, whichever way the last one ended, saves 512 in Settings and says why.
-  - Only a quick fall counts (`SwapWatch`): over days the swap fills by itself, some 370 MiB on this console.
+  - Only a quick fall counts (`SwapWatch`), and only once the model is ready. While the model's file is read, the console can
+    move its idle programs to the swap: 366 MiB in 5 s with nothing borrowed (2026-12-28, build `36ae738`). The app took that
+    for a shortage, said so and lent nothing, also in the first 1.0 and in 1.0.1. The old limit of 128 now counts from there too.
+  - For the load itself the note says `loading 1024` until it has ended. A start that finds it goes back to 512 as well.
   - Host tests: `sysmem_test.cpp`, with the figures of the limit test.
 - 2026-12-25 (in 1.0, branch `voice/1.1`): Gemma 4 in the guide, in place of Qwen 3.5 9B and 0.8B.
   - Measured on the console, firmware 12.40, 2026-12-25, 8k context, thinking off, the same ten short questions and one test
