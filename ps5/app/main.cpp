@@ -444,6 +444,15 @@ size_t largest_free_bytes() {
     return avail;
 }
 
+// PS5LM Voice: what the CPU heap can still take from the pool, for the large speech model (chat.hpp).
+ps5lm::PoolFree pool_free() {
+    size_t all = 0;
+    int    blocks = 0;
+    bool   capped = false;
+    free_blocks(0, sceKernelGetDirectMemorySize(), all, blocks, capped);
+    return { (int) (largest_free_bytes() >> 20), (int) (all >> 20) };
+}
+
 // Rest mode ends the title, and on a jailbroken console the controllers do not
 // connect again until a restart. Requests from the network are not controller
 // input, so the system put a serving console to rest an hour after the last
@@ -1408,10 +1417,11 @@ int main(int, char **) {
     set_activity_sink(&stats);  // llama-server's request hooks (patches/0007) report here
     // PS5LM Lean: the Home chat: its conversation, sent as messages, and push-to-talk.
     // It lives as long as the process (its threads hold its state).
-    static ps5lm::ChatEngine chat(kPort, [](const char * when) { log_memory(when, false); });
+    static ps5lm::ChatEngine chat(kPort, [](const char * when) { log_memory(when, false); }, pool_free);
     ps5lm::set_chat_sink(&chat);
     Models models;
     models.settings = load_settings(g_files.settings.c_str());
+    chat.set_speech_model(models.settings.speech_model);
     models.screen_gib = screen_up ? screen_cost_gib : 0;  // PS5LM Lean: which models fit with it off
     if (models.settings.disk_cache == "off") {
         clear_prompt_cache_dir();
@@ -1469,6 +1479,7 @@ int main(int, char **) {
         // that memory in use has not been tried, so the start says so where the system shows it.
         ps5lm::system_memory_begin(system_memory);
         models.budget_gib += ps5lm::system_memory_limit_mib() / 1024.0;
+        models.budget_gib -= ps5lm::speech_extra_gib(models.settings.speech_model);  // PS5LM Voice: the large speech model's
         if (const int mib = ps5lm::system_memory_limit_mib(); mib > 0) {
             char text[240];
             if (stepped_back) {
@@ -2129,8 +2140,14 @@ int main(int, char **) {
                 planned_system_mib = next;
                 dash.set_system_next(next == ps5lm::system_memory_limit_mib() ? -1 : next);
             }
+            // PS5LM Voice: the other speech model counts from the next take, and its memory from the next load.
+            const bool speech = was.speech_model != models.settings.speech_model;
+            if (speech) {
+                chat.set_speech_model(models.settings.speech_model);
+                models.budget_gib += ps5lm::speech_extra_gib(was.speech_model) - ps5lm::speech_extra_gib(models.settings.speech_model);
+            }
             if (was.ctx_cap != models.settings.ctx_cap || was.kv_type != models.settings.kv_type ||
-                was.disk_cache != models.settings.disk_cache || was.disk_cache_mib != models.settings.disk_cache_mib || lent) {
+                was.disk_cache != models.settings.disk_cache || was.disk_cache_mib != models.settings.disk_cache_mib || lent || speech) {
                 models.rescan(stats);
                 market.replan(models.settings, models.budget_gib);
             }
@@ -2347,10 +2364,10 @@ int main(int, char **) {
                 static const char * const kMic[] = { "off", "idle", "loading", "recording", "transcribing", "ready",
                                                      "muted", "silent", "failed" };
                 ps5lm::log_line("chat view: %zu turns, %d older not sent, %s; mic %s %.1f s, note \"%s\", transcript %u "
-                                "\"%s\" (%.0f ms); whisper %s %d MiB\n",
+                                "\"%s\" (%.0f ms); speech model %s %d MiB (next: %s)\n",
                                 v.turns.size(), v.dropped, v.answering ? "answering" : "not answering",
                                 kMic[(int) v.mic], v.seconds, v.note.c_str(), v.transcript_seq, v.transcript.c_str(),
-                                v.transcribe_ms, v.whisper_loaded ? "loaded" : "not loaded", v.whisper_mib);
+                                v.transcribe_ms, v.speech_loaded ? "loaded" : "not loaded", v.speech_mib, v.speech.model ? v.speech.model->id : "none");
                 for (const ps5lm::ChatTurn & t : v.turns) {
                     ps5lm::log_line("chat view:   %s%s%s: %.200s\n", t.role == ps5lm::ChatTurn::Role::user ? "user" : "model",
                                     t.spoken ? " (spoken)" : "", t.failed ? " (failed)" : t.streaming ? " (writing)" : "",
@@ -2406,7 +2423,7 @@ int main(int, char **) {
         }
         if (n % 60 == 0) {
             quit_if_asked();
-            chat.tick(screen_up);  // PS5LM Lean: push-to-talk needs the screen; whisper unloads when idle
+            chat.tick(screen_up);  // PS5LM Lean: push-to-talk needs the screen; the speech model unloads when idle
         }
     }
 }

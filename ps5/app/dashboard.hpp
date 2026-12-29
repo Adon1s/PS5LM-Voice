@@ -212,6 +212,7 @@ class Dashboard {
     void draw_console(hui::gfx::DrawList & list) const;
     void draw_settings(hui::gfx::DrawList & list) const;
     void draw_picker(hui::gfx::DrawList & list) const;
+    void draw_speech_models(hui::gfx::DrawList & l, float y) const;  // PS5LM Voice
     void draw_logs(hui::gfx::DrawList & list, const hui::gfx::Rect & area) const;
     void draw_dialogs(hui::gfx::DrawList & list) const;
     void draw_report_dialog(hui::gfx::DrawList & list) const;

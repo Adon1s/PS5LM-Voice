@@ -1,10 +1,11 @@
-// PS5LM Lean: speech-to-text with whisper.cpp on the CPU (stt.hpp).
+// PS5LM Voice: speech-to-text on the CPU (stt.hpp).
 //
-// whisper.cpp is linked against the ggml llama.cpp already brings (whisper's
-// own copy is the same library, one minor version older, and the title holds
-// one copy only). It runs on the CPU: the GPU and its memory are the language
-// model's. whisper sets ggml's log callback, which llama.cpp shares, when it
-// sets up its backends; the callback is put back after each whisper call.
+// whisper.cpp's two engines, Whisper and Parakeet, are linked against the ggml
+// llama.cpp already brings (whisper's own copy is the same library, one minor
+// version older, and the title holds one copy only). They run on the CPU: the
+// GPU and its memory are the language model's. Both set ggml's log callback,
+// which llama.cpp shares, when they set up their backends; it is put back
+// after each call.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "stt.hpp"
@@ -17,6 +18,7 @@
 #include "stt_model.hpp"
 
 #include "ggml.h"
+#include "parakeet.h"
 #include "whisper.h"
 
 #include <pthread.h>
@@ -27,6 +29,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <string>
 #include <utility>
 #include <vector>
@@ -44,7 +47,7 @@ double ms_since(Clock::time_point t0) {
 }
 
 struct Spec {
-    std::string model = "base.en-q5_1";
+    std::string model = kSpeechSmall.name;
     std::string file = "speech";
     int         rec = 0;
     int         threads = 4;
@@ -112,7 +115,7 @@ std::string wav_path(const std::string & name) {
     return data_path("mic-test-" + name + ".wav");
 }
 
-// ggml's log callback as llama.cpp set it, put back after whisper replaced it.
+// ggml's log callback as llama.cpp set it, put back after an engine replaced it.
 struct GgmlLogGuard {
     ggml_log_callback cb = nullptr;
     void *            user = nullptr;
@@ -120,16 +123,8 @@ struct GgmlLogGuard {
     ~GgmlLogGuard() { ggml_log_set(cb, user); }
 };
 
-std::string segments_text(whisper_context * ctx) {
-    std::string text;
-    const int   n = whisper_full_n_segments(ctx);
-    for (int i = 0; i < n; ++i) {
-        const char * seg = whisper_full_get_segment_text(ctx, i);
-        if (seg) {
-            text += seg;
-        }
-    }
-    // One line in app.log: no newlines, no leading space, quotes kept apart.
+// One line in app.log: no newlines, no leading space, quotes kept apart.
+std::string one_line(const std::string & text) {
     std::string out;
     for (const char ch : text) {
         out += (ch == '\n' || ch == '\r') ? ' ' : ch == '"' ? '\'' : ch;
@@ -139,69 +134,37 @@ std::string segments_text(whisper_context * ctx) {
 }
 
 void transcribe(const Spec & spec, const std::vector<float> & pcm, double audio_s, const MemoryLine & memory) {
-    const std::string path = whisper_model_path(spec.model);
+    const std::string path = speech_model_path(spec.model);
     struct stat       st = {};
     if (stat(path.c_str(), &st) != 0) {
         log_line("stt: FAILED: no model at %s\n", path.c_str());
         return;
     }
-    log_line("stt: model %s (%.1f MB), %d threads, %s, whisper %s\n", path.c_str(), st.st_size / 1e6, spec.threads,
-             spec.beam > 1 ? ("beam " + std::to_string(spec.beam)).c_str() : "greedy", whisper_version());
+    const std::string how = is_parakeet(path) ? "parakeet" : spec.beam > 1 ? "beam " + std::to_string(spec.beam) : "greedy";
+    log_line("stt: model %s (%.1f MB), %d threads, %s, whisper.cpp %s\n", path.c_str(), st.st_size / 1e6, spec.threads,
+             how.c_str(), whisper_version());
     memory("stt before loading");
-    whisper_context * ctx = nullptr;
-    const auto        t_load = Clock::now();
-    {
-        GgmlLogGuard          keep;
-        whisper_context_params cparams = whisper_context_default_params();
-        cparams.use_gpu = false;  // the GPU is the language model's
-        ctx = whisper_init_from_file_with_params(path.c_str(), cparams);
-    }
-    const double load_ms = ms_since(t_load);
-    if (!ctx) {
-        log_line("stt: FAILED: whisper could not load %s (%.0f ms)\n", path.c_str(), load_ms);
+    Speech      speech;
+    std::string error;
+    if (!speech.load(path, error)) {
+        log_line("stt: FAILED: %s (%.0f ms)\n", error.c_str(), speech.load_ms());
         memory("stt after a failed load");
         return;
     }
-    log_line("stt: model loaded in %.0f ms\n", load_ms);
+    log_line("stt: model loaded in %.0f ms\n", speech.load_ms());
     memory("stt after loading");
-
-    whisper_full_params p =
-        whisper_full_default_params(spec.beam > 1 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
-    if (spec.beam > 1) {
-        p.beam_search.beam_size = spec.beam;
-    }
-    p.n_threads = spec.threads;
-    p.language = "en";
-    p.translate = false;
-    p.no_context = true;
-    p.print_progress = false;
-    p.print_realtime = false;
-    p.print_timestamps = false;
-    p.print_special = false;
     for (int run = 1; run <= spec.repeat; ++run) {
-        GgmlLogGuard keep;
-        whisper_reset_timings(ctx);
-        const auto   t0 = Clock::now();
-        const int    rc = whisper_full(ctx, p, pcm.data(), (int) pcm.size());
-        const double ms = ms_since(t0);
-        if (rc != 0) {
-            log_line("stt: FAILED: whisper_full = %d after %.0f ms\n", rc, ms);
+        std::string text, parts;
+        double      ms = 0;
+        if (!speech.transcribe(pcm, spec.threads, spec.beam, text, ms, error, &parts)) {
+            log_line("stt: FAILED: %s after %.0f ms\n", error.c_str(), ms);
             break;
         }
-        whisper_timings * tm = whisper_get_timings(ctx);
-        const std::string text = segments_text(ctx);
-        log_line("stt: run %d: %.0f ms for %.2f s of audio (%.2f s per second of audio; mel+encode %.0f, decode %.1f "
-                 "a token, batch %.1f, prompt %.1f, sample %.2f ms): \"%s\"\n",
-                 run, ms, audio_s, audio_s > 0 ? ms / 1000.0 / audio_s : 0.0, tm ? tm->encode_ms : -1.0f,
-                 tm ? tm->decode_ms : -1.0f, tm ? tm->batchd_ms : -1.0f, tm ? tm->prompt_ms : -1.0f,
-                 tm ? tm->sample_ms : -1.0f, text.c_str());
-        delete tm;  // whisper_get_timings hands over a new struct
+        log_line("stt: run %d: %.0f ms for %.2f s of audio (%.2f s per second of audio; %s): \"%s\"\n", run, ms, audio_s,
+                 audio_s > 0 ? ms / 1000.0 / audio_s : 0.0, parts.c_str(), text.c_str());
     }
     memory("stt after transcribing");
-    {
-        GgmlLogGuard keep;
-        whisper_free(ctx);
-    }
+    speech.unload();
     const double trim_ms = heap_trim();
     log_line("stt: model freed; heap trim %.1f ms\n", trim_ms);
     memory("stt after freeing");
@@ -209,79 +172,138 @@ void transcribe(const Spec & spec, const std::vector<float> & pcm, double audio_
 
 }  // namespace
 
-// ---- Whisper: one model kept loaded (stt.hpp) ----
+// ---- Speech: one model kept loaded (stt.hpp) ----
 
-Whisper::~Whisper() {
+Speech::~Speech() {
     unload();
 }
 
-bool Whisper::load(const std::string & path, std::string & error) {
-    if (ctx_) {
-        return true;
+bool Speech::load(const std::string & path, std::string & error) {
+    if (loaded()) {
+        if (path == path_) {
+            return true;
+        }
+        unload();
     }
+    load_ms_ = 0;
     struct stat st = {};
     if (stat(path.c_str(), &st) != 0) {
-        error = "no whisper model at " + path;
+        error = "no speech model at " + path;
         return false;
     }
     const auto t0 = Clock::now();
-    {
-        GgmlLogGuard           keep;
-        whisper_context_params cparams = whisper_context_default_params();
-        cparams.use_gpu = false;  // the GPU is the language model's
-        ctx_ = whisper_init_from_file_with_params(path.c_str(), cparams);
+    try {
+        GgmlLogGuard keep;
+        if (is_parakeet(path)) {
+            parakeet_context_params p = parakeet_context_default_params();
+            p.use_gpu = false;
+            parakeet_ = parakeet_init_from_file_with_params(path.c_str(), p);
+        } else {
+            whisper_context_params p = whisper_context_default_params();
+            p.use_gpu = false;
+            whisper_ = whisper_init_from_file_with_params(path.c_str(), p);
+        }
+    } catch (const std::exception & e) {  // too little memory: the engines' own buffers are std::vectors
+        log_line("stt: loading %s: %s\n", path.c_str(), e.what());
     }
     load_ms_ = ms_since(t0);
-    if (!ctx_) {
-        error = "whisper could not load " + path;
+    if (!loaded()) {
+        error = "could not load " + path;
         return false;
     }
     path_ = path;
     return true;
 }
 
-void Whisper::unload() {
-    if (ctx_) {
-        GgmlLogGuard keep;
-        whisper_free(ctx_);
-        ctx_ = nullptr;
+void Speech::unload() {
+    if (!loaded()) {
+        return;
     }
+    GgmlLogGuard keep;
+    if (whisper_) {
+        whisper_free(whisper_);
+        whisper_ = nullptr;
+    }
+    if (parakeet_) {
+        parakeet_free(parakeet_);
+        parakeet_ = nullptr;
+    }
+    path_.clear();
 }
 
-bool Whisper::transcribe(const std::vector<float> & pcm, int threads, int beam, std::string & text, double & ms,
-                         std::string & error) {
-    if (!ctx_) {
-        error = "no whisper model loaded";
+bool Speech::transcribe(const std::vector<float> & pcm, int threads, int beam, std::string & text, double & ms,
+                        std::string & error, std::string * parts) {
+    if (!loaded()) {
+        error = "no speech model loaded";
         return false;
     }
-    whisper_full_params p =
-        whisper_full_default_params(beam > 1 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
-    if (beam > 1) {
-        p.beam_search.beam_size = beam;
-    }
-    p.n_threads = threads;
-    p.language = "en";
-    p.translate = false;
-    p.no_context = true;
-    p.print_progress = false;
-    p.print_realtime = false;
-    p.print_timestamps = false;
-    p.print_special = false;
     GgmlLogGuard keep;
     const auto   t0 = Clock::now();
-    const int    rc = whisper_full(ctx_, p, pcm.data(), (int) pcm.size());
-    ms = ms_since(t0);
-    if (rc != 0) {
-        error = "whisper_full = " + std::to_string(rc);
+    std::string  said;
+    int          rc = 0;
+    char         line[160] = "";
+    try {
+        if (parakeet_) {
+            parakeet_full_params p = parakeet_full_default_params(PARAKEET_SAMPLING_GREEDY);
+            p.n_threads = threads;
+            p.no_context = true;
+            parakeet_reset_timings(parakeet_);
+            rc = parakeet_full(parakeet_, p, pcm.data(), (int) pcm.size());
+            for (int i = 0; rc == 0 && i < parakeet_full_n_segments(parakeet_); ++i) {
+                const char * seg = parakeet_full_get_segment_text(parakeet_, i);
+                said += seg ? seg : "";
+            }
+            if (parakeet_timings * tm = parakeet_get_timings(parakeet_)) {
+                std::snprintf(line, sizeof(line), "encode %.0f, decode %.2f ms a step", tm->encode_ms, tm->decode_ms);
+                delete tm;  // handed over, as whisper's
+            }
+        } else {
+            whisper_full_params p =
+                whisper_full_default_params(beam > 1 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
+            if (beam > 1) {
+                p.beam_search.beam_size = beam;
+            }
+            p.n_threads = threads;
+            p.language = "en";
+            p.translate = false;
+            p.no_context = true;
+            p.print_progress = false;
+            p.print_realtime = false;
+            p.print_timestamps = false;
+            p.print_special = false;
+            whisper_reset_timings(whisper_);
+            rc = whisper_full(whisper_, p, pcm.data(), (int) pcm.size());
+            for (int i = 0; rc == 0 && i < whisper_full_n_segments(whisper_); ++i) {
+                const char * seg = whisper_full_get_segment_text(whisper_, i);
+                said += seg ? seg : "";
+            }
+            if (whisper_timings * tm = whisper_get_timings(whisper_)) {
+                std::snprintf(line, sizeof(line), "mel+encode %.0f, decode %.1f a token, batch %.1f, prompt %.1f, sample %.2f ms",
+                              tm->encode_ms, tm->decode_ms, tm->batchd_ms, tm->prompt_ms, tm->sample_ms);
+                delete tm;  // whisper_get_timings hands over a new struct
+            }
+        }
+    } catch (const std::exception & e) {
+        ms = ms_since(t0);
+        error = std::string("out of memory (") + e.what() + ")";
+        unload();  // half a take is in its buffers
         return false;
     }
-    text = segments_text(ctx_);
+    ms = ms_since(t0);
+    if (rc != 0) {
+        error = std::string(parakeet_ ? "parakeet_full" : "whisper_full") + " = " + std::to_string(rc);
+        return false;
+    }
+    text = one_line(said);
+    if (parts) {
+        *parts = line;
+    }
     return true;
 }
 
-std::string whisper_model_path(const std::string & name) {
+std::string speech_model_path(const std::string & name) {
     const std::string file = "ggml-" + name + ".bin";
-    return pick_whisper_model(data_path("whisper/" + file), sandbox_path("/app0/assets/whisper/" + file));
+    return pick_speech_file(data_path("whisper/" + file), sandbox_path("/app0/assets/whisper/" + file));
 }
 
 void run_stt(const std::string & spec_text, const MemoryLine & memory) {

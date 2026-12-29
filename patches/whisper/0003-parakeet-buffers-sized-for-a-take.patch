@@ -1,0 +1,50 @@
+PS5LM: Parakeet's buffers are sized for a take, not for the longest one there is.
+
+parakeet_init_state reserves the logits for 5,000 tokens, the encoder for 50 seconds and the decoder for 5,000 tokens at
+once, real memory on the PS5. Decoding is one token at a time, and each take sizes the encoder again for its own length.
+
+--- a/src/parakeet.cpp
++++ b/src/parakeet.cpp
+@@ -140,6 +140,9 @@
+ // 128 frames * 80ms = 10.24 s
+ static constexpr int PARAKEET_LOCAL_ATTN_WINDOW    = 128;
+ 
++// PS5LM: mel frames (10 ms each) the encoder's buffers are first sized for; each take sizes them again
++static constexpr int PARAKEET_PS5LM_FIRST_FRAMES   = 100;
++
+ static std::string format(const char * fmt, ...) {
+     va_list ap;
+     va_list ap2;
+@@ -2958,7 +2961,9 @@
+ 
+     const int batch_size = ctx->model.hparams.n_audio_ctx;
+ 
+-    state->logits.reserve(ctx->vocab.n_vocab * batch_size);
++    // PS5LM: decoding is one token at a time (parakeet_decode), so the logits are one row: the vocabulary, the blank
++    // token and the durations. A row for every audio frame took 156 MB, real memory on the PS5.
++    state->logits.reserve(ctx->vocab.n_vocab + 1 + ctx->model.hparams.n_tdt_durations);
+ 
+     state->batch = parakeet_batch_init(batch_size);
+ 
+@@ -2979,6 +2984,10 @@
+                 mem_enc_ctx / 1024.0 / 1024.0, mem_enc_out_buf / 1024.0 / 1024.0);
+     }
+ 
++    // PS5LM: the encoder's first graph is for a second of audio. Each take gets one of its own size anyway
++    // (parakeet_ensure_encode_sched); one for the model's whole 50 seconds is memory nobody uses.
++    state->n_audio_ctx = std::min(ctx->model.hparams.n_audio_ctx, PARAKEET_PS5LM_FIRST_FRAMES);
++
+     // conv/encoder allocator
+     bool ok = parakeet_sched_graph_init(state->sched_encode, state->backends,
+             [&]() {
+@@ -3024,7 +3033,9 @@
+         bool ok = parakeet_sched_graph_init(state->sched_decode, state->backends,
+                 [&]() {
+                     const auto & hparams = ctx->model.hparams;
+-                    const int n_tokens = hparams.n_audio_ctx; // Use audio ctx for Parakeet
++                    // PS5LM: one token, as parakeet_decode asks for; a longer batch makes ggml's allocator grow the
++                    // CPU compute buffer when it comes
++                    const int n_tokens = std::min(hparams.n_audio_ctx, 1);
+ 
+                     parakeet_batch_prep_legacy(state->batch, nullptr, n_tokens, 0, 0);
+ 

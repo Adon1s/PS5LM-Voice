@@ -7,6 +7,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "stt_model.hpp"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -25,11 +27,11 @@ struct ChatTurn {
 
 // The push-to-talk microphone, as the engine sees it.
 enum class MicState {
-    off,           // not available: no whisper model on the console, or no screen
+    off,           // not available: no speech model on the console, or no screen
     idle,          // ready: hold the talk button to speak
-    loading,       // the talk button is down; whisper's model is loading (first use; ~0.1-0.7 s)
+    loading,       // the talk button is down; the speech model is loading (first use)
     recording,     // the talk button is down; recording
-    transcribing,  // the button was let go; whisper is working (~1.5-2 s)
+    transcribing,  // the button was let go; the speech model is working (~1.5-2 s)
     ready,         // `transcript` holds new text (see transcript_seq)
     muted,         // the take was muted (the controller's mute button): nothing transcribed
     silent,        // nothing was heard: nothing transcribed
@@ -52,9 +54,13 @@ struct ChatView {
     uint32_t    transcript_seq = 0;  // goes up by one with each new transcript: the box takes it once
     double      transcribe_ms = 0;  // how long the latest took
 
-    // Memory, for a hint: whisper's model held while the chat is in use.
-    bool whisper_loaded = false;
-    int  whisper_mib = 0;
+    // The speech model the next take gets, and why that one; null when there is none. And whether the large one is on
+    // this console at all.
+    SpeechPick speech = { &kSpeechSmall, SpeechWhy::chosen };
+    bool       speech_large_there = false;
+    // Memory, for a hint: the speech model held while the chat is in use.
+    bool speech_loaded = false;
+    int  speech_mib = 0;
 };
 
 }  // namespace ps5lm

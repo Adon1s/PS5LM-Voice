@@ -36,6 +36,7 @@ struct Settings {
                                             // kSystemSteps, from the next load; PS5LM_SYSTEM_MIB in env.txt wins (sysmem.hpp)
     bool        send_on_release   = true;   // PS5LM Voice: what was said with L2 is sent by itself after a short wait;
                                             // off, R2 sends it
+    std::string speech_model      = "small";  // PS5LM Voice: what writes down what is said: "small" or "large" (stt_model.hpp)
 
     bool operator==(const Settings &) const = default;
 };

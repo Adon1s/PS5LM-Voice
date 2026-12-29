@@ -1,7 +1,7 @@
 // PS5LM Lean: the Home chat's engine. It keeps the conversation and sends it
 // to the model as `messages` (the newest turns that fit the context), and runs
 // push-to-talk: the controller's microphone while the talk button is down,
-// then whisper.cpp, the transcript handed to the message box (chat_view.hpp).
+// then the speech model, the transcript handed to the message box (chat_view.hpp).
 // The answer streams in through activity.cpp's hooks, which route a request
 // whose "user" field is "ps5lm-chat-<n>" here.
 //
@@ -12,16 +12,24 @@
 #include "stt.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
 namespace ps5lm {
 
+// What the pool the app's heap grows into has free, MiB: the largest block, and all of it.
+struct PoolFree {
+    int largest = -1;
+    int all = -1;
+};
+
 class ChatEngine {
   public:
     // `port`: the model server's. `memory`: writes a memory line (main.cpp's
-    // log_memory), around whisper's load and unload.
-    ChatEngine(int port, MemoryLine memory);
+    // log_memory), around the speech model's load and unload. `pool`: what is
+    // free, asked before the large speech model is taken.
+    ChatEngine(int port, MemoryLine memory, std::function<PoolFree()> pool = {});
     ~ChatEngine();
     ChatEngine(const ChatEngine &) = delete;
     ChatEngine & operator=(const ChatEngine &) = delete;
@@ -37,16 +45,19 @@ class ChatEngine {
     // Forgets the conversation (a reply on its way is no longer shown).
     void new_chat();
 
+    // Settings' speech model, "small" or "large" (stt_model.hpp): counts from the next take.
+    void set_speech_model(const std::string & id);
+
     // Push-to-talk: the talk button went down, came up, or the take was
-    // abandoned. Recording starts at once; whisper's model loads beside it on
+    // abandoned. Recording starts at once; the speech model loads beside it on
     // first use and stays loaded while the chat is in use.
     void talk_start();
     void talk_stop();
     void talk_cancel();
 
     // About once a second from the main loop. Without the screen there is no
-    // push-to-talk; whisper's model is unloaded then, and after ten minutes
-    // without a take.
+    // push-to-talk; the speech model is unloaded then, after ten minutes
+    // without a take, and when Settings asks for the other one.
     void tick(bool screen_up);
 
     // From activity.cpp's hooks: a chat request's streamed text, and its end.

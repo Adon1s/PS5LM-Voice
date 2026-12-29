@@ -1,0 +1,49 @@
+PS5LM: a speech model that finds no memory fails to load, and gives back what it took.
+
+Both engines went on without the buffer, and ggml's assert then stopped the whole app. The app loads the small model in
+place of the large one when this fails (ps5/app/chat.cpp).
+
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -1869,6 +1869,10 @@
+ 
+             size_t size_main = ggml_backend_buffer_get_size(buf);
+             WHISPER_LOG_INFO("%s: %12s total size = %8.2f MB\n", __func__, ggml_backend_buffer_name(buf), size_main / 1e6);
++        } else {
++            // PS5LM: no memory for it: the load fails, and the app goes on
++            WHISPER_LOG_ERROR("%s: no memory for the model\n", __func__);
++            return false;
+         }
+     }
+ 
+@@ -3851,7 +3855,7 @@
+     if (!model_loaded) {
+         loader->close(loader->context);
+         WHISPER_LOG_ERROR("%s: failed to load model\n", __func__);
+-        delete ctx;
++        whisper_free(ctx);  // PS5LM: with the memory it already took
+         return nullptr;
+     }
+ 
+--- a/src/parakeet.cpp
++++ b/src/parakeet.cpp
+@@ -1415,6 +1415,10 @@
+ 
+             size_t size_main = ggml_backend_buffer_get_size(buf);
+             PARAKEET_LOG_INFO("%s: %12s total size = %8.2f MB\n", __func__, ggml_backend_buffer_name(buf), size_main / 1e6);
++        } else {
++            // PS5LM: no memory for it: the load fails, and the app goes on
++            PARAKEET_LOG_ERROR("%s: no memory for the model\n", __func__);
++            return false;
+         }
+     }
+ 
+@@ -3168,7 +3172,7 @@
+     if (!model_loaded) {
+         loader->close(loader->context);
+         PARAKEET_LOG_ERROR("%s: failed to load model\n", __func__);
+-        delete ctx;
++        parakeet_free(ctx);  // PS5LM: with the memory it already took
+         return nullptr;
+     }
+ 

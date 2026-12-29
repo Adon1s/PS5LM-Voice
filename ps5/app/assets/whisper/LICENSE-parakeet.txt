@@ -1,0 +1,14 @@
+ggml-parakeet-ultra-q4_k.bin: "Parakeet Ultra" by Moondream, a speech model for 25 European languages.
+https://huggingface.co/moondream/parakeet-ultra
+
+It is Moondream's further trained version of NVIDIA's "Parakeet TDT 0.6B v3".
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+
+Changes: converted to the ggml format of whisper.cpp and quantized to 4 bits (q4_k) by AshBuk; the file is unmodified from
+https://huggingface.co/AshBuk/dabri-models
+
+The model, NVIDIA's original and this converted file are licensed under the Creative Commons Attribution 4.0 International
+License (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+They come without warranties of any kind, as section 5 of that license says. Neither Moondream nor NVIDIA endorses this app.
+
+The code that runs it is whisper.cpp's (https://github.com/ggml-org/whisper.cpp), under the MIT License: see LICENSE.txt.

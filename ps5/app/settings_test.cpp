@@ -39,6 +39,7 @@ int main() {
     custom.screen_sleep_min  = 15;
     custom.system_mib        = 256;
     custom.send_on_release   = false;
+    custom.speech_model      = "large";
     assert(ps5lm::save_settings(path.c_str(), custom));
     assert(ps5lm::load_settings(path.c_str()) == custom);
 
@@ -74,7 +75,8 @@ int main() {
             "download_dir": {"path": "/data"},
             "report_kernel_log": null,
             "report_explained": 0,
-            "send_on_release": "off"
+            "send_on_release": "off",
+            "speech_model": true
         })";
     }
     assert(ps5lm::load_settings(path.c_str()) == defaults);
@@ -167,6 +169,13 @@ int main() {
     assert(ps5lm::load_settings(path.c_str()).send_on_release);
     std::ofstream(path) << "{ \"send_on_release\": false }";
     assert(!ps5lm::load_settings(path.c_str()).send_on_release);
+
+    // 10. PS5LM Voice: the small speech model until the large one is chosen; a name nobody knows is the small one.
+    assert(defaults.speech_model == "small");
+    std::ofstream(path) << "{ \"speech_model\": \"large\" }";
+    assert(ps5lm::load_settings(path.c_str()).speech_model == "large");
+    std::ofstream(path) << "{ \"speech_model\": \"huge\" }";
+    assert(ps5lm::load_settings(path.c_str()).speech_model == "small");
 
     // A key somebody typed keeps only what a header can carry; the screen shows the same.
     {

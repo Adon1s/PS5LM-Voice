@@ -112,7 +112,7 @@ constexpr int          kMarketChipCount = 7;
 
 enum class Setting : int { auto_load, default_model, ctx_cap, kv_type, disk_cache, disk_cache_mib, sounds, tools, introspect, scratch_limit, clear_scratch, download_dir, api_key,
                            storage, debug_report, report_kernel_log, screen_off, screen_reload, screen_sleep, system_memory,
-                           send_on_release, run_guide };
+                           send_on_release, speech_model, run_guide };
 
 struct SettingRow {
     Setting      id;
@@ -152,14 +152,18 @@ constexpr SettingCategory kCategories[] = {
         { Setting::disk_cache, "Disk cache spillover", "Spill prompt cache to SSD and expand context when VRAM is tight" },
         { Setting::disk_cache_mib, "Disk cache limit", "SSD space reserved for saved prompt cache files (2 GB - 32 GB)" } },
       4 },
+    // PS5LM Voice: talking; draw_settings compares the two speech models under the rows, and says when the large one does not fit.
+    { "Voice",
+      { { Setting::speech_model, "Speech model", "Turns what you say into text. A change counts from the next time you talk" },
+        { Setting::send_on_release, "Send when you let go of L2",
+          "Your words go to the model after 3 seconds; Circle stops it. Off: R2 sends them" } },
+      2 },
     { "Chat",
-      { { Setting::send_on_release, "Send when you let go of L2",
-          "Your words go to the model after 3 seconds; Circle stops it. Off: R2 sends them" },
-        { Setting::tools, "File tools", "The browser chat may read and write files in /data/PS5LM/scratch" },
+      { { Setting::tools, "File tools", "The browser chat may read and write files in /data/PS5LM/scratch" },
         { Setting::scratch_limit, "Warn above", "A notification when that folder grows past this" },
         { Setting::clear_scratch, "Clear the scratch folder", "Deletes everything the chat's tools wrote" },
         { Setting::api_key, "API key", "The chat page and every client must send it. A change restarts the model" } },
-      5 },
+      4 },
     { "Sound and storage",
       { { Setting::sounds, "Sounds", "Interface sounds on the TV" },
         { Setting::download_dir, "Save downloads to", "Internal storage, or PS5LM/models on an M.2 or USB drive" },
@@ -175,8 +179,8 @@ constexpr SettingCategory kCategories[] = {
       2 },
     { "Diagnostics", {}, 0 },
 };
-constexpr int kCategoryCount = 8;
-constexpr int kDiagnostics = 7;
+constexpr int kCategoryCount = 9;
+constexpr int kDiagnostics = 8;
 
 constexpr uint32_t     kCtxSteps[] = { 4096, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304, 131072, 196608, 262144 };
 constexpr const char * kKvSteps[] = { "auto", "f16", "q8_0", "q8_0/q4_0", "q4_0" };
@@ -570,6 +574,7 @@ std::string setting_text(const Settings & s, Setting id, const std::vector<Model
                  : format(s.screen_sleep_min == 1 ? "%.0f minute" : "%.0f minutes", (double) s.screen_sleep_min);
         case Setting::system_memory:
             return s.system_mib == 0 ? std::string("Off") : mb(s.system_mib);
+        case Setting::speech_model: return speech_model(s.speech_model).label;
         case Setting::api_key: return s.api_key.empty() ? "Off" : s.api_key;
         case Setting::download_dir: {
             for (const auto & d : drives) {
@@ -706,6 +711,10 @@ std::vector<Choice> choices_of(const Settings & s, Setting id, const std::vector
                            : m > kSystemSafeMib ? "Can freeze the PS5" : "", s.system_mib == m,
                     [m](Settings & v) { v.system_mib = m; });
             }
+            break;
+        case Setting::speech_model:
+            add(kSpeechSmall.label, "Less memory", s.speech_model == kSpeechSmall.id, [](Settings & v) { v.speech_model = kSpeechSmall.id; });
+            add(kSpeechLarge.label, "Hears you better", s.speech_model == kSpeechLarge.id, [](Settings & v) { v.speech_model = kSpeechLarge.id; });
             break;
         case Setting::api_key:
             add("Off", "Anyone on this network", s.api_key.empty(), [](Settings & v) { v.api_key.clear(); });
@@ -2532,8 +2541,8 @@ void Dashboard::draw_requests(gfx::DrawList & l, const Rect & p) const {
         if (chat_.dropped > 0) {
             trip.push_back({ format("%.0f older left out", (double) chat_.dropped), kInk3 });
         }
-        if (chat_.whisper_loaded && chat_.whisper_mib > 0) {
-            trip.push_back({ format("speech model %.0f MB", (double) chat_.whisper_mib), kInk3 });
+        if (chat_.speech_loaded && chat_.speech_mib > 0) {
+            trip.push_back({ format("speech model %.0f MB", (double) chat_.speech_mib), kInk3 });
         }
     }
     float rx = x + w;
@@ -3377,8 +3386,16 @@ void Dashboard::draw_settings(gfx::DrawList & l) const {
                 help = "In use: " + now + " more for the model" + rest;
             }
         }
+        // PS5LM Voice: the large speech model is chosen, and the small one listens.
+        const bool stand_in = r.id == Setting::speech_model && settings_.speech_model == kSpeechLarge.id &&
+                              chat_.speech.why != SpeechWhy::chosen;
+        if (stand_in) {
+            help = chat_.speech.why == SpeechWhy::memory
+                       ? "Too little memory is free, so the small one listens. Load the model again to make room"
+                       : "The large one's file is not on this PS5, so the small one listens";
+        }
         put(l, f.regular, f.regular.font->fit(help, 20, kRight - kListX - 340),
-             kListX + 28, y + 66, 20, risky || (status && report_status_.rfind("Failed", 0) == 0) ? kRed : status ? kInk2 : kInk3);
+             kListX + 28, y + 66, 20, risky || stand_in || (status && report_status_.rfind("Failed", 0) == 0) ? kRed : status ? kInk2 : kInk3);
         const float cy = y + kRowH * 0.5f;
         if (r.id == Setting::screen_off) {
             // PS5LM Lean: which mode it is in, and what it costs.
@@ -3402,6 +3419,9 @@ void Dashboard::draw_settings(gfx::DrawList & l) const {
                  gfx::Align::right);
         }
     }
+    if (kCategories[setting_category_].rows[0].id == Setting::speech_model) {
+        draw_speech_models(l, kListY + kRowPitch * (float) c.count + 44);
+    }
     // PS5LM Lean: under the screen's rows, where the memory goes, and what
     // turning it off does.
     if (kCategories[setting_category_].rows[0].id == Setting::screen_off) {
@@ -3418,6 +3438,46 @@ void Dashboard::draw_settings(gfx::DrawList & l) const {
             y += 36;
         }
         wake_line(l, x, y, 22, kInk, false);
+    }
+}
+
+// PS5LM Voice: what each speech model costs and gives, side by side, the chosen one framed.
+void Dashboard::draw_speech_models(gfx::DrawList & l, float y) const {
+    const ui::Fonts & f = fonts_;
+    struct Card {
+        const SpeechModel * model;
+        const char *        lines[3];
+    };
+    const Card cards[] = {
+        { &kSpeechSmall, { "About 200 MB of memory", "English", "Fine for clear speech in a quiet room" } },
+        { &kSpeechLarge, { "400 to 600 MB of memory", "English and 24 other European languages", "About half as many mistakes" } },
+    };
+    constexpr float kGap = 24, kCardH = 214;
+    const float     w = (kRight - kListX - kGap) * 0.5f;
+    float           x = kListX;
+    for (const Card & c : cards) {
+        const bool on = settings_.speech_model == c.model->id;
+        if (on) {
+            l.bordered_rect({ x, y, w, kCardH }, 20, kSurface, 3, kBlue);
+        } else {
+            l.rounded_rect({ x, y, w, kCardH }, 20, kSurface);
+        }
+        put(l, f.semibold, c.model->label, x + 32, y + 52, 28, kInk);
+        float ty = y + 98;
+        for (const char * line : c.lines) {
+            put(l, f.regular, line, x + 32, ty, 22, on ? kInk : kInk2);
+            ty += 38;
+        }
+        x += w + kGap;
+    }
+    y += kCardH + 48;
+    const char * notes[] = {
+        "The memory is only in use while you talk, and free again ten minutes after you last did.",
+        "With Large, a model loads with 0.4 GB kept free for it, so its context can come out shorter.",
+    };
+    for (const char * line : notes) {
+        put(l, f.regular, line, kListX + 28, y, 20, kInk3);
+        y += 32;
     }
 }
 
@@ -4131,6 +4191,10 @@ void Dashboard::draw_guide_mic(gfx::DrawList & l) const {
         const float ty = center("\xE2\x80\x9C" + guide_heard_ + "\xE2\x80\x9D", p.y + 200, guide_heard_.size() > 90 ? 30 : 44, kInk, 4);
         l.line(cx - 40, ty + 8, cx + 40, ty + 8, 1.5f, kHair);
         center("Is that what you said? Then go on. If not, hold L2 and say it again, a little closer to the controller.", ty + 66, 24, kInk2);
+        if (settings_.speech_model == kSpeechSmall.id && chat_.speech_large_there) {
+            put(l, f.regular, "Often wrong? Settings, Voice has a larger speech model that hears you better.", cx, p.y + p.h - 34, 20, kInk3,
+                gfx::Align::center);
+        }
         return;
     }
     if (guide_take_ && (mic == MicState::muted || mic == MicState::silent || mic == MicState::failed)) {

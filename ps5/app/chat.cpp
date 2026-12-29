@@ -31,14 +31,13 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using json = nlohmann::ordered_json;
 
-constexpr const char * kModel = "base.en-q5_1";   // picked on the PC and the console (RESULT-ps5lm-mic-probe §8, §11)
 constexpr int          kMinReply = 512;            // tokens: the reply always has at least this
-constexpr int          kMaxTalkSeconds = 30;       // whisper's window
+constexpr int          kMaxTalkSeconds = 30;       // Whisper's window, and what kSpeechLarge.most is for
 constexpr int          kThreads = 4;               // measured: 1.4-1.8 s a take beside the model
 constexpr int          kBeam = 5;
 constexpr int          kSilentPeak = 200;          // a quiet room peaks at 60-90, soft speech at 240-800
 constexpr double       kMinTalkSeconds = 0.3;      // a tap is not a take
-constexpr int          kIdleUnloadSeconds = 600;   // whisper's model goes after ten minutes without a take
+constexpr int          kIdleUnloadSeconds = 600;   // the speech model goes after ten minutes without a take
 const char * const     kUserTag = "ps5lm-chat-";
 
 double ms_since(Clock::time_point t0) {
@@ -48,6 +47,10 @@ double ms_since(Clock::time_point t0) {
 bool file_exists(const std::string & path) {
     struct stat st = {};
     return stat(path.c_str(), &st) == 0;
+}
+
+bool speech_there(const SpeechModel & model) {
+    return file_exists(speech_model_path(model.name));
 }
 
 // whisper's own words for "nothing said", which are not a message.
@@ -84,14 +87,21 @@ struct ChatEngine::State {
     uint32_t    transcript_seq = 0;
     double      transcribe_ms = 0;
     bool        screen_up = false;
-    bool        model_present = false;
     int         checked_model_at = -1000;
 
-    // whisper's model: loaded and used on the talk threads, one at a time.
+    // Which speech model: Settings' choice, which files are there, and what the next take gets.
+    std::function<PoolFree()> pool;
+    const SpeechModel *       wanted = &kSpeechSmall;
+    bool                      small_there = false;
+    bool                      large_there = false;
+    SpeechPick                pick;
+
+    // The speech model: loaded and used on the talk threads, one at a time.
     std::mutex             wm;
-    Whisper                whisper;
-    std::atomic<bool>      whisper_loaded{ false };
-    int                    whisper_mib = 0;
+    Speech                 speech;
+    const SpeechModel *    in_use = nullptr;  // the loaded one
+    std::atomic<bool>      speech_loaded{ false };
+    int                    speech_mib = 0;
     Clock::time_point      last_take = Clock::now();
     std::atomic<bool>      talking{ false };  // a take or its transcription is running
     std::atomic<bool>      stop{ false };
@@ -103,15 +113,83 @@ struct ChatEngine::State {
         mic = state;
         note = std::move(why);
     }
+
+    // With m held: what the next take gets. The large one, once loaded, only needs what a long take adds to it.
+    void choose() {
+        PoolFree free;
+        if (wanted == &kSpeechLarge && pool) {
+            free = pool();
+            if (speech_loaded && in_use == &kSpeechLarge) {
+                free.largest = -1;
+                free.all += free.all < 0 ? 0 : kSpeechLarge.held;
+            }
+        }
+        const SpeechPick was = pick;
+        pick = pick_speech(*wanted, small_there, large_there, free.largest, free.all);
+        if (pick.model != was.model || pick.why != was.why) {
+            log_line("chat: speech model %s%s (free: largest %d, all %d MiB)\n", pick.model ? pick.model->name : "none",
+                     pick.why == SpeechWhy::memory ? ": too little memory is free for the large one"
+                     : pick.why == SpeechWhy::file ? ": the chosen one's file is not there" : "", free.largest, free.all);
+        }
+    }
+
+    // With wm held: loads one and says what it holds.
+    bool load_speech(const SpeechModel & model, std::string & error) {
+        const std::string path = speech_model_path(model.name);
+        if (speech.loaded() && speech.path() == path) {
+            return true;
+        }
+        speech.unload();  // one at a time
+        speech_loaded = false;
+        in_use = nullptr;
+        const HeapFigures before = heap_figures();
+        if (!speech.load(path, error)) {
+            log_line("chat: FAILED: %s\n", error.c_str());
+            heap_trim();
+            return false;
+        }
+        const HeapFigures after = heap_figures();
+        speech_mib = after.has_in_use && after.in_use > before.in_use ? (int) ((after.in_use - before.in_use) >> 20) : 0;
+        in_use = &model;
+        speech_loaded = true;
+        log_line("chat: speech model %s loaded in %.0f ms, %d MiB\n", path.c_str(), speech.load_ms(), speech_mib);
+        if (memory) {
+            memory("chat speech model loaded");
+        }
+        return true;
+    }
+
+    // With wm held: the small one in place of a large one that could not load or finish a take.
+    bool fall_back(std::string & error) {
+        if (!small_there) {
+            return false;
+        }
+        {
+            std::lock_guard<std::mutex> lock(m);
+            pick = { &kSpeechSmall, SpeechWhy::memory };
+        }
+        return load_speech(kSpeechSmall, error);
+    }
 };
 
-ChatEngine::ChatEngine(int port, MemoryLine memory) : s_(std::make_shared<State>()) {
+ChatEngine::ChatEngine(int port, MemoryLine memory, std::function<PoolFree()> pool) : s_(std::make_shared<State>()) {
     s_->port = port;
     s_->memory = std::move(memory);
-    s_->model_present = file_exists(whisper_model_path(kModel));
-    s_->mic = s_->model_present ? MicState::idle : MicState::off;
-    if (!s_->model_present) {
-        s_->note = "No speech model on this console (" + whisper_model_path(kModel) + ")";
+    s_->pool = std::move(pool);
+    s_->small_there = speech_there(kSpeechSmall);
+    s_->large_there = speech_there(kSpeechLarge);
+    s_->choose();
+    s_->mic = s_->pick.model ? MicState::idle : MicState::off;
+    if (!s_->pick.model) {
+        s_->note = "No speech model on this console (" + speech_model_path(kSpeechSmall.name) + ")";
+    }
+}
+
+void ChatEngine::set_speech_model(const std::string & id) {
+    std::lock_guard<std::mutex> lock(s_->m);
+    s_->wanted = &speech_model(id);
+    if (!s_->talking) {  // a take under way ends with the one it has; tick() chooses again
+        s_->choose();
     }
 }
 
@@ -130,8 +208,10 @@ ChatView ChatEngine::view() const {
     v.transcript = s_->transcript;
     v.transcript_seq = s_->transcript_seq;
     v.transcribe_ms = s_->transcribe_ms;
-    v.whisper_loaded = s_->whisper_loaded.load();
-    v.whisper_mib = s_->whisper_mib;
+    v.speech = s_->pick;
+    v.speech_large_there = s_->large_there;
+    v.speech_loaded = s_->speech_loaded.load();
+    v.speech_mib = s_->speech_mib;
     return v;
 }
 
@@ -247,50 +327,42 @@ void ChatEngine::new_chat() {
 }
 
 void ChatEngine::talk_start() {
+    const SpeechModel * model = nullptr;
     {
         std::lock_guard<std::mutex> lock(s_->m);
-        if (!s_->model_present) {
+        if (!s_->pick.model) {
             s_->mic = MicState::off;
             return;
         }
         if (!s_->screen_up || s_->talking.exchange(true)) {
             return;
         }
-        s_->mic = s_->whisper_loaded ? MicState::recording : MicState::loading;
+        s_->choose();
+        model = s_->pick.model;
+        if (!model) {
+            s_->mic = MicState::off;
+            s_->talking = false;
+            return;
+        }
+        s_->mic = s_->speech_loaded && s_->in_use == model ? MicState::recording : MicState::loading;
         s_->note.clear();
         s_->seconds = 0;
         s_->level = 0;
     }
     s_->stop = false;
     s_->cancel = false;
-    std::thread([s = s_] {
-        // whisper's model loads beside the recording, on first use.
+    std::thread([s = s_, model] {
+        // The speech model loads beside the recording, on first use.
         std::thread loader;
-        if (!s->whisper_loaded) {
-            loader = std::thread([s] {
+        if (!s->speech_loaded || s->in_use != model) {
+            loader = std::thread([s, model] {
                 std::lock_guard<std::mutex> wl(s->wm);
-                if (s->whisper.loaded()) {
-                    return;
-                }
-                const HeapFigures before = heap_figures();
-                std::string       error;
-                const std::string path = whisper_model_path(kModel);
-                if (s->whisper.load(path, error)) {
-                    const HeapFigures after = heap_figures();
-                    s->whisper_mib = after.has_in_use && after.in_use > before.in_use
-                                         ? (int) ((after.in_use - before.in_use) >> 20) : 0;
-                    s->whisper_loaded = true;
-                    log_line("chat: whisper %s loaded in %.0f ms, %d MiB\n", path.c_str(), s->whisper.load_ms(),
-                             s->whisper_mib);
-                    if (s->memory) {
-                        s->memory("chat whisper loaded");
-                    }
+                std::string                 error;
+                if (s->load_speech(*model, error) || (model == &kSpeechLarge && s->fall_back(error))) {
                     std::lock_guard<std::mutex> lock(s->m);
                     if (s->mic == MicState::loading) {
                         s->mic = MicState::recording;
                     }
-                } else {
-                    log_line("chat: FAILED: %s\n", error.c_str());
                 }
             });
         }
@@ -344,10 +416,16 @@ void ChatEngine::talk_start() {
         bool        transcribed = false;
         {
             std::lock_guard<std::mutex> wl(s->wm);
-            if (!s->whisper.loaded()) {
+            const std::vector<float> pcm = to_whisper_input(take.samples, take.rate);
+            if (!s->speech.loaded()) {
                 error = "the speech model did not load";
             } else {
-                transcribed = s->whisper.transcribe(to_whisper_input(take.samples, take.rate), kThreads, kBeam, text, ms, error);
+                transcribed = s->speech.transcribe(pcm, kThreads, kBeam, text, ms, error);
+                if (!transcribed && s->in_use == &kSpeechLarge) {
+                    // Nothing said is lost: the small one writes it down.
+                    log_line("chat: the large speech model failed (%s); the small one takes over\n", error.c_str());
+                    transcribed = s->fall_back(error) && s->speech.transcribe(pcm, kThreads, kBeam, text, ms, error);
+                }
             }
         }
         if (!transcribed) {
@@ -386,40 +464,46 @@ void ChatEngine::tick(bool screen_up) {
         s.screen_up = screen_up;
         if (++s.ticks - s.checked_model_at >= 10) {  // the model may be uploaded while the app runs
             s.checked_model_at = s.ticks;
-            const bool present = file_exists(whisper_model_path(kModel));
-            if (present != s.model_present) {
-                s.model_present = present;
-                if (present && s.mic == MicState::off) {
-                    s.mic = MicState::idle;
-                    s.note.clear();
-                } else if (!present && !s.talking) {
-                    s.mic = MicState::off;
-                    s.note = "No speech model on this console (" + whisper_model_path(kModel) + ")";
-                }
+            s.small_there = speech_there(kSpeechSmall);
+            s.large_there = speech_there(kSpeechLarge);
+        }
+        if (!s.talking) {
+            s.choose();
+            if (s.pick.model && s.mic == MicState::off) {
+                s.mic = MicState::idle;
+                s.note.clear();
+            } else if (!s.pick.model) {
+                s.mic = MicState::off;
+                s.note = s.pick.why == SpeechWhy::memory
+                             ? std::string("Too little memory is free for the speech model")
+                             : "No speech model on this console (" + speech_model_path(kSpeechSmall.name) + ")";
             }
         }
     }
-    if (!s.whisper_loaded || s.talking) {
+    if (!s.speech_loaded || s.talking) {
         return;
     }
     const double idle_s = std::chrono::duration<double>(Clock::now() - s.last_take).count();
-    if (screen_up && idle_s < kIdleUnloadSeconds) {
+    const bool   other = s.pick.model != s.in_use;  // Settings asks for the other one, or there is room for it now
+    if (screen_up && idle_s < kIdleUnloadSeconds && !other) {
         return;
     }
     // Not on the main loop: freeing takes a moment and the heap trim after it more.
     s.talking = true;
-    std::thread([sp = s_, screen_up, idle_s] {
+    std::thread([sp = s_, screen_up, idle_s, other] {
         {
             std::lock_guard<std::mutex> wl(sp->wm);
-            sp->whisper.unload();
-            sp->whisper_loaded = false;
-            sp->whisper_mib = 0;
+            sp->speech.unload();
+            sp->speech_loaded = false;
+            sp->in_use = nullptr;
+            sp->speech_mib = 0;
         }
         const double trim_ms = heap_trim();
-        log_line("chat: whisper unloaded (%s), heap trim %.1f ms\n",
-                 screen_up ? ("idle " + std::to_string((int) idle_s) + " s").c_str() : "no screen", trim_ms);
+        log_line("chat: speech model unloaded (%s), heap trim %.1f ms\n",
+                 !screen_up ? "no screen" : other ? "the other one is next" : ("idle " + std::to_string((int) idle_s) + " s").c_str(),
+                 trim_ms);
         if (sp->memory) {
-            sp->memory("chat whisper unloaded");
+            sp->memory("chat speech model unloaded");
         }
         sp->talking = false;
     }).detach();

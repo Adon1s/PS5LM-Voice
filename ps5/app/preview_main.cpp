@@ -637,6 +637,7 @@ int main(int argc, char ** argv) {
         };
         g_chat = {};
         g_chat.mic = M::idle;
+        g_chat.speech_large_there = true;
         g_first = g_text_model = g_others_done = true;
         g_first_free = 412;
         dash.set_screen({ 360.0 / 1024, false, 11.8 });  // not measured yet on a first start
@@ -805,8 +806,8 @@ int main(int argc, char ** argv) {
         };
         g_others_done = true;
         g_chat = {};
-        g_chat.whisper_loaded = true;
-        g_chat.whisper_mib = 160;
+        g_chat.speech_loaded = true;
+        g_chat.speech_mib = 160;
         g_chat.turns = roof_chat();
         g_chat.mic = M::transcribing;
         g_chat.seconds = 3;
@@ -860,7 +861,19 @@ int main(int argc, char ** argv) {
         run(20, nav(D::down));
         run(20, nav(D::down));
         run(30, press(A::confirm));
-        shot_of(dash, "68-settings-send");
+        shot_of(dash, "68-settings-voice");
+        run(30, press(A::confirm));
+        shot_of(dash, "68-settings-voice-picker");
+        g_chat.speech_large_there = true;
+        run(10, nav(D::down));
+        run(30, press(A::confirm));
+        shot_of(dash, "68-settings-voice-large");
+        g_chat.speech = { &ps5lm::kSpeechSmall, ps5lm::SpeechWhy::memory };
+        dash.set_chat(g_chat);
+        run(10, {});
+        shot_of(dash, "68-settings-voice-large-no-room");
+        g_chat.speech = { &ps5lm::kSpeechSmall, ps5lm::SpeechWhy::chosen };
+        dash.set_chat(g_chat);
     };
     // Dashboards of their own, so the pages after these start as they always did.
     const auto voice_shots = [&] {
@@ -1035,6 +1048,7 @@ int main(int argc, char ** argv) {
     step(20, press(A::back), false);
     step(20, press(A::back), false);
     step(15, nav(D::down), false);
+    step(15, nav(D::down), false);  // past Voice, which has pictures of its own (68)
     step(20, press(A::confirm), false);
     for (int i = 0; i < 3; ++i) {
         step(20, nav(D::down), false);
@@ -1126,7 +1140,7 @@ int main(int argc, char ** argv) {
     shot("31-chat-example");
     step(20, press(A::back), false);  // Circle clears it
     g_chat.turns = roof_chat();
-    run(20, press(A::jump_prev), false, L2);  // L2 down: the engine loads whisper first
+    run(20, press(A::jump_prev), false, L2);  // L2 down: the engine loads the speech model first
     g_chat.mic = M::loading;
     run(20, {}, false, L2);
     shot("32-chat-loading");
@@ -1142,8 +1156,8 @@ int main(int argc, char ** argv) {
     g_chat.transcript = "How much does a tear-off usually add?";
     g_chat.transcript_seq = 1;
     g_chat.transcribe_ms = 1690;
-    g_chat.whisper_loaded = true;
-    g_chat.whisper_mib = 160;
+    g_chat.speech_loaded = true;
+    g_chat.speech_mib = 160;
     step(30, {}, false);
     shot("35-chat-transcript");
     step(30, press(A::jump_next), false);  // R2 sends; the engine adds the turn and answers

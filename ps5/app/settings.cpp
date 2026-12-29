@@ -104,6 +104,7 @@ Settings load_settings(const char * path) {
     read_u32(j, "screen_sleep_min", s.screen_sleep_min);  // PS5LM Voice
     read_u32(j, "system_mib", s.system_mib);              // PS5LM Voice
     read_bool(j, "send_on_release", s.send_on_release);   // PS5LM Voice
+    read_string(j, "speech_model", s.speech_model);       // PS5LM Voice
 
     const Settings defaults;
     if (s.ctx_cap == 0) {
@@ -129,6 +130,9 @@ Settings load_settings(const char * path) {
     if (std::find(std::begin(kSystemSteps), std::end(kSystemSteps), s.system_mib) == std::end(kSystemSteps)) {
         s.system_mib = defaults.system_mib;
     }
+    if (s.speech_model != "small" && s.speech_model != "large") {
+        s.speech_model = defaults.speech_model;
+    }
     return s;
 }
 
@@ -141,7 +145,7 @@ bool save_settings(const char * path, const Settings & s) {
         { "scratch_limit_gib", s.scratch_limit_gib }, { "download_dir", s.download_dir },
         { "report_kernel_log", s.report_kernel_log }, { "report_explained", s.report_explained },
         { "screen_sleep_min", s.screen_sleep_min }, { "system_mib", s.system_mib },
-        { "send_on_release", s.send_on_release },
+        { "send_on_release", s.send_on_release }, { "speech_model", s.speech_model },
     };
     // A file name that is not UTF-8 gets replacement characters: dump() would throw.
     return write_whole(path, j.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n");

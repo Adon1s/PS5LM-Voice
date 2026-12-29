@@ -160,7 +160,7 @@ cxx -std=c++20 -fexceptions -fcxx-exceptions -c "$root/ps5/app/rpc_park_writer.c
 cxx -std=c++20 -fexceptions -fcxx-exceptions -c "$root/ps5/app/heap_info.cpp" -o "$obj/heap_info.o"
 cxx -std=c++20 -fexceptions -fcxx-exceptions -c "$root/ps5/app/prompt_cache_writer.cpp" -o "$obj/prompt_cache_writer.o"
 cxx -std=c++20 -fexceptions -fcxx-exceptions -c "$root/ps5/app/vision_warmup.cpp" -o "$obj/vision_warmup.o"
-# PS5LM Voice: speech-to-text. whisper.cpp's own source, compiled against the ggml
+# PS5LM Voice: speech-to-text. whisper.cpp's own source, its Whisper and its Parakeet engine, compiled against the ggml
 # llama.cpp brings (whisper's copy of ggml is the same library, one minor
 # version older): the title holds one ggml. CPU only (ps5/app/stt.cpp). The
 # source is copied out of the pinned submodule and patches/whisper applied to
@@ -174,9 +174,10 @@ for p in "$root"/patches/whisper/*.patch; do
     patch -s -p1 --fuzz=0 --no-backup-if-mismatch -d "$wsrc" -i "$p"
 done
 whisper_flags=(-fexceptions -fcxx-exceptions -frtti -w -I "$wsrc/include" -I "$wsrc/src" -I "$llama/ggml/include"
-    -DWHISPER_VERSION="\"$whisper_version\"")
+    -DWHISPER_VERSION="\"$whisper_version\"" -DPARAKEET_VERSION="\"$whisper_version\"")
 cxx -std=c++17 "${whisper_flags[@]}" -c "$wsrc/src/whisper.cpp" -o "$obj/whisper.o"
 cxx -std=c++17 "${whisper_flags[@]}" -c "$wsrc/src/aneforge/whisper-aneforge.cpp" -o "$obj/whisper_aneforge.o"
+cxx -std=c++17 "${whisper_flags[@]}" -c "$wsrc/src/parakeet.cpp" -o "$obj/parakeet.o"
 cxx -std=c++20 -fexceptions -fcxx-exceptions -I "$wsrc/include" -I "$llama/ggml/include" -c "$root/ps5/app/stt.cpp" -o "$obj/stt.o"
 cxx -std=c++20 -fexceptions -fcxx-exceptions -c "$root/ps5/app/stt_audio.cpp" -o "$obj/stt_audio.o"
 # PS5LM Voice, test: memory from the system's side (ps5/app/sysmem.hpp).
@@ -336,7 +337,7 @@ mapfile -t libs < <(find "$out/llama" -name '*.a' | sort)
 "$sdk/bin/prospero-lld" "${radv_linker_script[@]}" --eh-frame-hdr "${radv_link_flags[@]}" \
     --version-script "$vk/tooling/native/app-symbols.map" --exclude-libs=ALL "${heap_link[@]}" \
     -e _start -o "$out/llvm-pie.elf" \
-    "$obj/app_crt.o" "$obj/app_cpp_runtime.o" "$obj/main.o" "$obj/display.o" "$obj/model_plan.o" "$obj/fleet_worker.o" "$obj/settings.o" "$obj/report.o" "$obj/storage.o" "$obj/log_sink.o" "$obj/probes.o" "$obj/mic_probe.o" "$obj/stt.o" "$obj/stt_audio.o" "$obj/sysmem.o" "$obj/sysmem_rules.o" "$obj/sysmem_gpu.o" "$obj/chat.o" "$obj/chat_history.o" "$obj/whisper.o" "$obj/whisper_aneforge.o" "$obj/fetch.o" "$obj/market.o" "$obj/ftp_writer.o" "$obj/rpc_cache_writer.o" "$obj/rpc_park_writer.o" "$obj/prompt_cache_writer.o" "$obj/heap_info.o" "$obj/vision_warmup.o" "$obj/activity.o" "$obj/sha256.o" "$obj/dashboard.o" "$obj/guide.o" "$obj/stats.o" "$obj/usb_input.o" \
+    "$obj/app_crt.o" "$obj/app_cpp_runtime.o" "$obj/main.o" "$obj/display.o" "$obj/model_plan.o" "$obj/fleet_worker.o" "$obj/settings.o" "$obj/report.o" "$obj/storage.o" "$obj/log_sink.o" "$obj/probes.o" "$obj/mic_probe.o" "$obj/stt.o" "$obj/parakeet.o" "$obj/stt_audio.o" "$obj/sysmem.o" "$obj/sysmem_rules.o" "$obj/sysmem_gpu.o" "$obj/chat.o" "$obj/chat_history.o" "$obj/whisper.o" "$obj/whisper_aneforge.o" "$obj/fetch.o" "$obj/market.o" "$obj/ftp_writer.o" "$obj/rpc_cache_writer.o" "$obj/rpc_park_writer.o" "$obj/prompt_cache_writer.o" "$obj/heap_info.o" "$obj/vision_warmup.o" "$obj/activity.o" "$obj/sha256.o" "$obj/dashboard.o" "$obj/guide.o" "$obj/stats.o" "$obj/usb_input.o" \
     --start-group "${libs[@]}" "$obj/libps5lm_kit.a" "$obj/libps5app_compat.a" "${heap_lib[@]}" "$out/gl/libps5lm_gl.a" --end-group \
     "$out/stubs/libSceAgc.so" "$out/stubs/libSceAgcDriver.so" "$out/stubs/libSceAmpr.so" "$out/stubs/libSceMouse.so" "$out/stubs/libSceAudioIn.so" \
     "${radv_link_inputs[@]}" \
@@ -392,23 +393,26 @@ cp "$root/third_party/ps5-homebrew-ui/assets/fonts/"{dejavu-sans-mono.huifont,De
 # them; give them a set of their own if the kit ever lets an app add one.
 mkdir -p "$app/assets/audio/sfx/glass"
 cp "$root/ps5/app/assets/audio/sfx/"* "$app/assets/audio/sfx/glass/"
-# PS5LM Voice: the speech model push-to-talk uses (chat.cpp's kModel), so voice
-# works from a fresh install. Not in git (60 MB); pinned by repository revision
-# and hash, downloaded once into .deps. The app reads it from the title when
-# /data/PS5LM/whisper has no copy (ps5/app/stt_model.hpp).
-speech_name=ggml-base.en-q5_1.bin
-speech="$root/.deps/$speech_name"
-speech_sha=4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f
-if [ ! -f "$speech" ]; then
-    mkdir -p "$root/.deps"
-    curl -sSfL --retry 3 --max-time 600 -o "$speech.part" \
-        "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/$speech_name"
-    mv "$speech.part" "$speech"
-fi
-echo "$speech_sha  $speech" | sha256sum -c --quiet ||
-    { echo "build-app: speech model hash mismatch; delete $speech and build again" >&2; exit 1; }
-mkdir -p "$app/assets/whisper"
-cp "$speech" "$root/ps5/app/assets/whisper/LICENSE.txt" "$app/assets/whisper/"
+# PS5LM Voice: the two speech models push-to-talk can use (ps5/app/stt_model.hpp),
+# so voice works from a fresh install without internet. Not in git (60 and
+# 416 MB); pinned by repository revision and hash, downloaded once into .deps.
+# The app reads them from the title when /data/PS5LM/whisper has no copy.
+mkdir -p "$app/assets/whisper" "$root/.deps"
+speech_model() {  # name, sha256, address
+    local file="$root/.deps/$1"
+    if [ ! -f "$file" ]; then
+        curl -sSfL --retry 3 --max-time 1800 -o "$file.part" "$3"
+        mv "$file.part" "$file"
+    fi
+    echo "$2  $file" | sha256sum -c --quiet ||
+        { echo "build-app: speech model hash mismatch; delete $file and build again" >&2; exit 1; }
+    cp "$file" "$app/assets/whisper/"
+}
+speech_model ggml-base.en-q5_1.bin 4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f \
+    https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.en-q5_1.bin
+speech_model ggml-parakeet-ultra-q4_k.bin c463493169bd63c4de3787357f1c41f1cd51f83fb0b05a56bf64990fcc82f2f6 \
+    https://huggingface.co/AshBuk/dabri-models/resolve/c95f9ac53ca4d6ea28876b88f9ad1f8fa897a8eb/ggml-parakeet-ultra-q4_k.bin
+cp "$root/ps5/app/assets/whisper/"LICENSE*.txt "$app/assets/whisper/"
 # ps5-exporter (Marice, GPL-3.0): a title may not read the temperature, fan or
 # SoC power sensors, a payload may. The app sends it to elfldr when it is not
 # running. Pinned by version and hash, downloaded once into .deps.

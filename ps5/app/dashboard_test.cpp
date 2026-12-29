@@ -542,6 +542,27 @@ void choose_borrow(Tv & tv, int steps, int next) {
     tv.frame();
 }
 
+// Settings > Voice > Speech model: chosen from the list and saved, nothing asked: it counts from the next take.
+void the_large_speech_model() {
+    Tv tv;
+    while (tv.dash.page() != Dashboard::kSettingsPage) {
+        tv.press(Action::page_next);
+    }
+    for (int i = 0; i < 3; ++i) {
+        tv.nav(hui::Direction::down);
+    }
+    tv.press(Action::confirm);  // into Voice's rows; the speech model is the first
+    tv.press(Action::confirm);
+    tv.nav(hui::Direction::down);
+    tv.press(Action::confirm);
+    assert(tv.last() == R::settings && tv.dash.settings().speech_model == "large");
+    tv.frame();
+    assert(!tv.dash.asks_reload() && !tv.dash.warns_borrow());
+    tv.nav(hui::Direction::down);
+    tv.press(Action::confirm);  // the switch under it
+    assert(!tv.dash.settings().send_on_release && tv.dash.settings().speech_model == "large");
+}
+
 // It counts once the model loads again, so the app asks, and does it.
 void borrowing_offers_a_reload() {
     Tv tv;
@@ -667,6 +688,7 @@ int main() {
     offer_waits_its_turn();
     empty_library();
     memory_total();
+    the_large_speech_model();
     borrowing_offers_a_reload();
     borrowing_asks_only_when_it_helps();
     borrowing_a_lot_warns_first();
