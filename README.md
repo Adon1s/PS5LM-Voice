@@ -20,7 +20,7 @@
 
 <p align="center">
   <img src="docs/media/voice/01-home-chat.png" width="100%" alt="Home: a chat with Qwen 3.8 27B on the TV, with the model, speed, memory and the console's readings on the left">
-  <br><sub>Home on an original PS5: Qwen 3.8 27B remembers the conversation. Hold L2 to talk, let go to send.</sub>
+  <br><sub>Qwen 3.8 27B on an original PS5, sure that a PS5 can't run it. Hold L2 to talk, let go to send.</sub>
 </p>
 
 <p align="center">
