@@ -44,9 +44,9 @@ models and the Console page.
   PC and where to put it, and goes on when the file is there.
 - **Voice chat on the TV.** Hold L2, talk, let go. Your words show on the screen and are sent three seconds later,
   time enough to stop them with Circle. Speech-to-text runs on the console with
-  [whisper.cpp](https://github.com/ggml-org/whisper.cpp): a 12-second sentence came back word for word in 1.7 s,
-  while the language model kept generating at its full speed. The conversation is kept, so follow-up questions
-  work ("How many people live there?" after asking about Paris).
+  [whisper.cpp](https://github.com/ggml-org/whisper.cpp): a 12-second sentence came back word for word in 1.6 s,
+  or 0.9 s with the large speech model, while the language model kept generating at its full speed. The conversation is
+  kept, so follow-up questions work ("How many people live there?" after asking about Paris).
 - **A chat-first Home.** The conversation fills two thirds of the screen; the model, its speed, memory, context and
   the console's temperature, power and load sit in a rail on the left. Requests from your other devices are one
   tab away.
