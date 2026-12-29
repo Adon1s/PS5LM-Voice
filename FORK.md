@@ -516,7 +516,7 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
 - 2026-12-29 (in 1.0, branch `voice/speech-choice`): a choice of speech model, Settings > Voice > Speech model.
   - Small is Whisper base.en-q5_1, as before. Large is Moondream's Parakeet Ultra (NVIDIA's Parakeet TDT 0.6B v3, trained
     further), q4_k, 416 MB, CC BY 4.0. whisper.cpp v1.9.5 has an engine for it (`src/parakeet.cpp`), so nothing new is linked
-    in but that file. Both models ship in the title; `scripts/build-app.sh` pins them by revision and hash.
+    in but that file. Both models ship in the title (zip 469 MB, before 92); `scripts/build-app.sh` pins them by revision and hash.
   - Chosen on a PC, Ryzen 7 9800X3D, 4 threads, AVX2 only, against the app's own ggml. A real take of 12 s: Large has it word
     for word in 0.45 s, Small wrote "for buying" for "before buying" in 0.53 s. 6 s: 0.22 and 0.48 s; Whisper always works
     through 30 s. 22 spoken questions, clean, with noise, with a TV behind and very soft, 732 words: 37 wrong for Small, 25 for
