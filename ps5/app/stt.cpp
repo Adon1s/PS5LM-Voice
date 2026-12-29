@@ -123,6 +123,51 @@ struct GgmlLogGuard {
     ~GgmlLogGuard() { ggml_log_set(cb, user); }
 };
 
+// A model file read in pieces of 8 MiB. Each read call costs a title about 1.4 ms (patches/0201), and the engines' own
+// file reading makes them small: the large model took 4.6 s to load that way.
+class ModelFile {
+  public:
+    explicit ModelFile(const std::string & path) : file_(std::fopen(path.c_str(), "rb")) {
+        if (file_) {
+            buffer_.resize(8u << 20);
+            std::setvbuf(file_, buffer_.data(), _IOFBF, buffer_.size());
+        }
+    }
+    ~ModelFile() { close(this); }
+    ModelFile(const ModelFile &) = delete;
+    ModelFile & operator=(const ModelFile &) = delete;
+
+    // The callbacks both engines take, as whisper_model_loader or parakeet_model_loader.
+    template <typename Loader> Loader loader() {
+        Loader l = {};
+        l.context = this;
+        l.read = read;
+        l.eof = eof;
+        l.close = close;
+        return l;
+    }
+
+  private:
+    static size_t read(void * self, void * out, size_t size) {
+        std::FILE * f = static_cast<ModelFile *>(self)->file_;
+        return f ? std::fread(out, 1, size, f) : 0;
+    }
+    static bool eof(void * self) {
+        std::FILE * f = static_cast<ModelFile *>(self)->file_;
+        return !f || std::feof(f) != 0;
+    }
+    static void close(void * self) {
+        ModelFile * m = static_cast<ModelFile *>(self);
+        if (m->file_) {
+            std::fclose(m->file_);
+            m->file_ = nullptr;
+        }
+    }
+
+    std::vector<char> buffer_;  // outlives the file
+    std::FILE *       file_;
+};
+
 // One line in app.log: no newlines, no leading space, quotes kept apart.
 std::string one_line(const std::string & text) {
     std::string out;
@@ -194,14 +239,17 @@ bool Speech::load(const std::string & path, std::string & error) {
     const auto t0 = Clock::now();
     try {
         GgmlLogGuard keep;
+        ModelFile    file(path);
         if (is_parakeet(path)) {
             parakeet_context_params p = parakeet_context_default_params();
             p.use_gpu = false;
-            parakeet_ = parakeet_init_from_file_with_params(path.c_str(), p);
+            auto loader = file.loader<parakeet_model_loader>();
+            parakeet_ = parakeet_init_with_params(&loader, p);
         } else {
             whisper_context_params p = whisper_context_default_params();
             p.use_gpu = false;
-            whisper_ = whisper_init_from_file_with_params(path.c_str(), p);
+            auto loader = file.loader<whisper_model_loader>();
+            whisper_ = whisper_init_with_params(&loader, p);
         }
     } catch (const std::exception & e) {  // too little memory: the engines' own buffers are std::vectors
         log_line("stt: loading %s: %s\n", path.c_str(), e.what());
