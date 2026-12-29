@@ -42,7 +42,9 @@ one() {  # name, then the compiler's arguments
 gcc -O2 -I "$json/hash" -c "$json/hash/sha256/sha256.c" -o "$out/sha256.o"
 "${CXX:-g++}" -std=c++20 -O1 -g ${san[@]+"${san[@]}"} -Dconnect_ftp_writer=real_connect_ftp_writer -c $app/ftp_writer.cpp -o "$out/ftp_w.o"
 wraps=-Wl,--wrap=printf,--wrap=fprintf,--wrap=vprintf,--wrap=vfprintf,--wrap=puts,--wrap=fputs,--wrap=fputc,--wrap=putc,--wrap=putchar,--wrap=fwrite,--wrap=abort
-one model_plan_test -std=c++17 $app/model_plan_test.cpp $app/model_plan.cpp &
+# Upstream's planner suite at upstream's reserve, then PS5LM Voice's own checks at the fork's (as scripts/test-native-build.sh).
+one model_plan_test -std=c++17 -DPS5LM_RESERVE_BASE_GIB=0.75 -DPS5LM_PHOTO_HEADROOM_GIB=0.5 $app/model_plan_test.cpp $app/model_plan.cpp &
+one model_plan_voice_test -std=c++17 $app/model_plan_voice_test.cpp $app/model_plan.cpp &
 one ftp_writer_test -std=c++17 $app/ftp_writer_test.cpp $app/ftp_writer.cpp &
 one report_test -std=c++17 $app/report_test.cpp $app/report.cpp &
 one settings_test -std=c++20 -I $json $app/settings_test.cpp $app/settings.cpp &
@@ -50,6 +52,11 @@ wait
 one log_sink_test -std=c++17 -U_FORTIFY_SOURCE $app/log_sink_test.cpp $app/log_sink.cpp "$wraps" &
 one activity_test -std=c++20 -I $json $app/activity_test.cpp $app/{activity,stats,storage,heap_info}.cpp &
 one market_test -std=c++20 -I $json $app/market_test.cpp $app/{market,model_plan,settings,storage}.cpp "$out/sha256.o" &
+wait
+# PS5LM Voice: which speech model a take gets, the borrowed memory's rules, and which chat turns fit.
+one stt_model_test -std=c++17 $app/stt_model_test.cpp &
+one sysmem_test -std=c++17 $app/sysmem_test.cpp $app/sysmem_rules.cpp &
+one chat_history_test -std=c++17 $app/chat_history_test.cpp $app/chat_history.cpp &
 wait
 one prompt_cache_writer_test -std=c++20 $app/prompt_cache_writer_test.cpp $app/prompt_cache_writer.cpp "$out/ftp_w.o" &
 one fleet_worker_config_test -std=c++17 -I $app tests/fleet_worker_config_test.cpp &
