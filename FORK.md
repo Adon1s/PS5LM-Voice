@@ -396,7 +396,7 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   what you say when you let go of L2, and guides a new user from an empty console to talking.
   - Send on release: the transcript lands in the message box, a ring counts down three seconds, and it goes. Circle
     keeps it in the box, R2 sends at once, any other button or page stops the wait; talking more waits for all of it.
-    Never an empty, muted or silent take, never typed text, and nothing while no model is ready. Settings > Chat >
+    Never an empty, muted or silent take, never typed text, and nothing while no model is ready. Settings > Voice >
     Send when you let go of L2 (`send_on_release` in `settings.json`, on by default).
   - The first-start guide: three models in plain words (`ps5/app/suggested.hpp` has them), the microphone while the
     download runs, whether the screen may sleep, and the wait. The model loads by itself, also with the screen
@@ -513,3 +513,27 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   - Checked on the console, firmware 12.40 (build `d3b00aa`, 2026-12-28), Q2_K_XL with images at 8k: 1,080 / 1,134 MiB free when
     ready and 830 to 862 / 959 to 975 after the warm-up. 24 photos were given a wear score from 0 to 3, twice on 1.0.1 and twice on this: any two
     runs agree on 21 to 23 of them and are one apart on the rest, whichever versions they are from. 11.9 s a photo, as before.
+- 2026-12-29 (in 1.0, branch `voice/speech-choice`): a choice of speech model, Settings > Voice > Speech model.
+  - Small is Whisper base.en-q5_1, as before. Large is Moondream's Parakeet Ultra (NVIDIA's Parakeet TDT 0.6B v3, trained
+    further), q4_k, 416 MB, CC BY 4.0. whisper.cpp v1.9.5 has an engine for it (`src/parakeet.cpp`), so nothing new is linked
+    in but that file. Both models ship in the title; `scripts/build-app.sh` pins them by revision and hash.
+  - Chosen on a PC, Ryzen 7 9800X3D, 4 threads, AVX2 only, against the app's own ggml. A real take of 12 s: Large has it word
+    for word in 0.45 s, Small wrote "for buying" for "before buying" in 0.53 s. 6 s: 0.22 and 0.48 s; Whisper always works
+    through 30 s. 22 spoken questions, clean, with noise, with a TV behind and very soft, 732 words: 37 wrong for Small, 25 for
+    Large, and 16 of each are two words the PC's voice mumbles. For silence Small writes "You", Large nothing. Its makers'
+    figures for LibriSpeech (clean): base.en 3.7 wrong words in 100, this file 1.8.
+  - Memory, allocated: Small 152 MiB loaded, 200 to 210 with a take. Large 415 loaded, 450 with a take of 6 s, 490 with 12 s and
+    612 with 30 s (the longest). It was 945 before `patches/whisper/0003`: the engine reserved results for 5,000 tokens and an
+    encoder for 50 s, and the PS5 backs every allocated byte.
+  - `patches/whisper/0002` is upstream's own fix (`b1535f5fb`), needed with llama.cpp's newer ggml: without it the app stops while
+    Parakeet loads. `0004`: a speech model that finds no memory fails to load; before, ggml's assert ended the app, with Whisper too.
+  - Which model a take gets (`pick_speech`, `ps5/app/stt_model.hpp`): the chosen one, but Small while the pool has less than
+    712 MiB free or no block of 350; once loaded, what Large holds counts as free. If Large fails to load or to finish a take,
+    Small writes the same take down. The row in Settings says when Small stands in.
+  - With Large the plans have 0.39 GiB less (`speech_extra_gib`). Qwen 3.8 27B Q2_K_XL with images goes from 64k to 32k context with
+    512 MB borrowed, from 32k to 16k without; IQ3_XXS loses its images; Gemma 4 12B and E2B stay at 64k.
+  - "Send when you let go of L2" moved from Chat to Voice. The guide's microphone step mentions the larger model.
+  - Host tests: `stt_model_test.cpp`, `settings_test.cpp`, `dashboard_test.cpp`. The app's own `stt.cpp` ran both models on real takes
+    on the PC, and with the memory cut off at nine points. The app's own `chat.cpp` ran with recordings for the microphone: both models, a
+    change between takes, too little memory, a broken file and a missing one.
+  - Not tried on the console yet: Large at all (time, memory, text speed beside it). Not tried anywhere: its other languages.

@@ -16,7 +16,11 @@ It replaces a first 1.0 and a 1.0.1 of 2026-12-25.
 ### Added
 - **What you say sends itself when you let go of L2.** The words show in the message
   box for three seconds first: Circle keeps them there, R2 sends at once. Settings >
-  Chat > Send when you let go of L2 turns it off.
+  Voice > Send when you let go of L2 turns it off.
+- **A choice of speech model** in Settings > Voice. Small is Whisper base.en, as before. Large is Moondream's Parakeet
+  Ultra: about half as many mistakes, English and 24 other European languages, 400 to 600 MB of memory instead of about
+  200. With Large the app keeps 0.4 GB more free when it loads a model; when too little is free all the same, the small one
+  listens and the row says so. Both come with the app, which makes the zip about 450 MB.
 - **A guide on the first start**, on a console with no models: pick one of three, try
   the microphone while it downloads, say whether the screen may sleep. The model then
   loads by itself. On a PS5 without internet it says which files to get on a PC and

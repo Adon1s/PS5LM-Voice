@@ -102,6 +102,7 @@ struct ChatEngine::State {
     const SpeechModel *    in_use = nullptr;  // the loaded one
     std::atomic<bool>      speech_loaded{ false };
     int                    speech_mib = 0;
+    std::atomic<int>       holds{ 0 };        // MiB, by what the last take needed
     Clock::time_point      last_take = Clock::now();
     std::atomic<bool>      talking{ false };  // a take or its transcription is running
     std::atomic<bool>      stop{ false };
@@ -114,14 +115,15 @@ struct ChatEngine::State {
         note = std::move(why);
     }
 
-    // With m held: what the next take gets. The large one, once loaded, only needs what a long take adds to it.
+    // With m held: what the next take gets. What the large one holds already is its own, and once loaded it stays until
+    // there is clearly less than it needs: no loading and unloading in turn at the edge.
     void choose() {
         PoolFree free;
         if (wanted == &kSpeechLarge && pool) {
             free = pool();
             if (speech_loaded && in_use == &kSpeechLarge) {
                 free.largest = -1;
-                free.all += free.all < 0 ? 0 : kSpeechLarge.held;
+                free.all += free.all < 0 ? 0 : holds + kSpeechMargin / 2;
             }
         }
         const SpeechPick was = pick;
@@ -151,6 +153,7 @@ struct ChatEngine::State {
         const HeapFigures after = heap_figures();
         speech_mib = after.has_in_use && after.in_use > before.in_use ? (int) ((after.in_use - before.in_use) >> 20) : 0;
         in_use = &model;
+        holds = model.held;
         speech_loaded = true;
         log_line("chat: speech model %s loaded in %.0f ms, %d MiB\n", path.c_str(), speech.load_ms(), speech_mib);
         if (memory) {
@@ -427,6 +430,10 @@ void ChatEngine::talk_start() {
                     transcribed = s->fall_back(error) && s->speech.transcribe(pcm, kThreads, kBeam, text, ms, error);
                 }
             }
+        }
+        if (transcribed && s->in_use == &kSpeechLarge) {
+            heap_trim();  // the last take's buffers, back to the pool the GPU shares
+            s->holds = speech_holds(kSpeechLarge, seconds);
         }
         if (!transcribed) {
             s->set_mic(MicState::failed, "Speech-to-text failed: " + error);

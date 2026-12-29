@@ -77,7 +77,7 @@ The same console and payloads as PS5LM: a PS5 on firmware 7.00 to 13.60, jailbro
 | [elfldr](https://github.com/ps5-payload-dev/elfldr) (port 9021) | temperature, power and real free space, through ps5-exporter; full-speed downloads | recommended |
 | [ftpsrv](https://github.com/ps5-payload-dev/ftpsrv) (port 2121) | installing the app, copying models from a PC | recommended |
 
-For voice: a DualSense, for its built-in microphone. The speech model comes with the app.
+For voice: a DualSense, for its built-in microphone. The speech models come with the app.
 
 ## Install
 
@@ -119,7 +119,10 @@ If the app cannot write to `/data/PS5LM`:
 | Everywhere | L1 / R1 | Home, Models, API, Console, Settings |
 | Home | Cross | change the model |
 
-- **Send when you let go of L2** is in Settings > Chat, on by default. Off, your words wait in the box until you press
+- **Speech model** (Settings > Voice): Small or Large. Large hears you better, about half as many mistakes, and takes 400
+  to 600 MB of memory instead of about 200. It also understands 24 other European languages; Small is English only. If
+  too little memory is free for it, Small listens instead and the row says so.
+- **Send when you let go of L2** is in Settings > Voice, on by default. Off, your words wait in the box until you press
   R2. Only what you say sends itself, never what you type.
 - **Screen and memory** is the first category in Settings: turn the screen off in place, turn it off and reload the
   model (the memory in one piece), and "Sleep the screen after" (never, 5, 15 or 30 minutes, or 1 hour).
@@ -129,8 +132,8 @@ If the app cannot write to `/data/PS5LM`:
   safe: rest mode with that memory in use has only had one short test, which passed. 768 and 1,024 MB are there too, after
   a warning: **the PS5 can freeze** when its menus or Remote Play need that memory, and a restart ends the jailbreak. When
   memory runs short the app goes back to 512 MB by itself, but that can come too late.
-- The speech model loads on the first L2 press (152 MB) and unloads after 10 idle minutes or when the screen goes.
-  A `ggml-base.en-q5_1.bin` in `/data/PS5LM/whisper/` is used instead of the one in the app.
+- The speech model loads on the first L2 press and unloads after 10 idle minutes or when the screen goes. A
+  `ggml-base.en-q5_1.bin` or `ggml-parakeet-ultra-q4_k.bin` in `/data/PS5LM/whisper/` is used instead of the one in the app.
 - Other devices use the console exactly as with PS5LM: point an OpenAI or Anthropic client at
   `http://<console>:8081`. Coding tools are in [docs/CLI.md](docs/CLI.md), request files from a PC in
   [docs/CONSOLE.md](docs/CONSOLE.md).
@@ -151,6 +154,9 @@ Everything from PS5LM v0.13.0 is here: USB keyboard, mouse and HDMI-CEC TV remot
   [its README](https://github.com/cobanov/PS5LM#thanks).
 - [llama.cpp, ggml](https://github.com/ggml-org/llama.cpp) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp),
   which do the actual work.
+- [Moondream](https://huggingface.co/moondream/parakeet-ultra) for Parakeet Ultra, the large speech model, made from
+  NVIDIA's [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), and
+  [AshBuk](https://huggingface.co/AshBuk/dabri-models) for the 4-bit file.
 - [ntindle](https://github.com/ntindle) for the memory pool and faster model reads
   ([cobanov/PS5LM#73](https://github.com/cobanov/PS5LM/pull/73), [#74](https://github.com/cobanov/PS5LM/pull/74)).
 - [Mihawk-99](https://github.com/mihawk-99) for PS5_Vulkan and the payload SDK whose heap fixes this app carries.
@@ -160,7 +166,8 @@ Everything from PS5LM v0.13.0 is here: USB keyboard, mouse and HDMI-CEC TV remot
 
 GPL-3.0-or-later, see [LICENSE](LICENSE). llama.cpp, whisper.cpp and OpenAI's Whisper model keep their MIT licence,
 Manrope its OFL. No Sony SDK files, keys or firmware are in this repository or its releases, and no language models;
-releases carry the Whisper speech model.
+releases carry two speech models, OpenAI's Whisper base.en (MIT) and Moondream's Parakeet Ultra
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 
 PS5LM Voice is not affiliated with Sony Interactive Entertainment or with the PS5LM project. "PlayStation" and "PS5"
 are trademarks of Sony Interactive Entertainment.

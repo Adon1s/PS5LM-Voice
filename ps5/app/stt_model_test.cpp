@@ -64,6 +64,8 @@ int main() {
     CHECK(is(pick_speech(speech_model("small"), false, true, 5000, 5000), &kSpeechLarge, SpeechWhy::file));
     CHECK(is(pick_speech(speech_model("small"), false, false, 5000, 5000), nullptr, SpeechWhy::file));
     CHECK(&speech_model("") == &kSpeechSmall && &speech_model("huge") == &kSpeechSmall);
+    CHECK(speech_holds(kSpeechLarge, 0) == 415 && speech_holds(kSpeechLarge, 30) == 612 && speech_holds(kSpeechLarge, 99) == 612);
+    CHECK(speech_holds(kSpeechLarge, 12) > 485 && speech_holds(kSpeechLarge, 12) < 500);  // 490 measured
     CHECK(speech_extra_gib("small") == 0.0 && speech_extra_gib("large") > 0.35 && speech_extra_gib("large") < 0.45);
     CHECK(is_parakeet("/app0/assets/whisper/ggml-parakeet-ultra-q4_k.bin") && !is_parakeet("/data/parakeet/ggml-base.en-q5_1.bin"));
     if (failures == 0) {

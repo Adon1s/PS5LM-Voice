@@ -33,6 +33,12 @@ inline const SpeechModel & speech_model(const std::string & id) {
     return id == kSpeechLarge.id ? kSpeechLarge : kSpeechSmall;
 }
 
+// What a model holds after a take of this many seconds: its buffers keep the size of the last one.
+inline int speech_holds(const SpeechModel & model, double seconds) {
+    const double part = seconds < 0 ? 0 : seconds > 30 ? 1 : seconds / 30;
+    return model.held + (int) ((model.most - model.held) * part);
+}
+
 // What a plan keeps free for the chosen model beyond the small one, which the planner's reserve already holds.
 inline double speech_extra_gib(const std::string & id) {
     return (speech_model(id).most - kSpeechSmall.most) / 1024.0;
