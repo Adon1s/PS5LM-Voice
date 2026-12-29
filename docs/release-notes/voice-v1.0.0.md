@@ -15,6 +15,7 @@ The console answers only under its IP address or a local name (`ps5`, `ps5.local
 
 **Good to know**
 - Tested on one console: an original PS5 on 12.40, kept offline. The guide's own download and models on a USB drive have not been tried on a PS5 yet.
+- An idle PS5 lent 1,024 MB without trouble, but no model has used more than 512 MB of it yet.
 - English only.
 
 **Install:** unzip, copy the `PPSA99590` folder to `/data/homebrew`. To update, copy it over the old one; your models and settings stay. Check the zip against its `.sha256` first.
