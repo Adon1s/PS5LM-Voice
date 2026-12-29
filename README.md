@@ -119,9 +119,9 @@ If the app cannot write to `/data/PS5LM`:
 | Everywhere | L1 / R1 | Home, Models, API, Console, Settings |
 | Home | Cross | change the model |
 
-- **Speech model** (Settings > Voice): Small or Large. Large hears you better, about half as many mistakes, and takes 400
-  to 600 MB of memory instead of about 200. It also understands 24 other European languages; Small is English only. If
-  too little memory is free for it, Small listens instead and the row says so.
+- **Speech model** (Settings > Voice): Small or Large. Large hears you better, with about half as many mistakes, and is
+  quicker, but takes 400 to 600 MB of memory instead of about 200. It also understands 24 other European languages;
+  Small is English only. If too little memory is free for it, Small listens instead and the row says so.
 - **Send when you let go of L2** is in Settings > Voice, on by default. Off, your words wait in the box until you press
   R2. Only what you say sends itself, never what you type.
 - **Screen and memory** is the first category in Settings: turn the screen off in place, turn it off and reload the

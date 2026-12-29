@@ -18,9 +18,10 @@ It replaces a first 1.0 and a 1.0.1 of 2026-12-25.
   box for three seconds first: Circle keeps them there, R2 sends at once. Settings >
   Voice > Send when you let go of L2 turns it off.
 - **A choice of speech model** in Settings > Voice. Small is Whisper base.en, as before. Large is Moondream's Parakeet
-  Ultra: about half as many mistakes, English and 24 other European languages, 400 to 600 MB of memory instead of about
-  200. With Large the app keeps 0.4 GB more free when it loads a model; when too little is free all the same, the small one
-  listens and the row says so. Both come with the app, which makes the zip about 470 MB.
+  Ultra: about half as many mistakes, 0.9 s for a 12-second sentence instead of 1.5, English and 24 other European
+  languages, 400 to 600 MB of memory instead of about 200. With Large the app keeps 0.4 GB more free when it loads a
+  model; when too little is free all the same, the small one listens and the row says so. Both come with the app, which
+  makes the zip about 470 MB.
 - **A guide on the first start**, on a console with no models: pick one of three, try
   the microphone while it downloads, say whether the screen may sleep. The model then
   loads by itself. On a PS5 without internet it says which files to get on a PC and
@@ -30,6 +31,7 @@ It replaces a first 1.0 and a 1.0.1 of 2026-12-25.
   offers them beside Qwen 3.8 27B. Both read images. Measured on a PS5: 38 and 116 tokens a second.
 - The guide knows that a model that reads images is two files. It downloads both before it loads the model; without
   internet it asks for both, says when only one of them came, and can go on without images.
+- The speech model loads in half a second or less the first time you talk; the small one took 0.7 s.
 - **Settings > Borrow system memory goes up to 1,024 MB** (13.3 GB in all). Above 512 MB the app warns first: the PS5 can
   freeze when its menus or Remote Play need that memory. When it runs short, the app loads the model again with 512 MB by
   itself, and after a freeze the next start uses 512 MB too.

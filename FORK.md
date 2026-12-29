@@ -536,4 +536,18 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   - Host tests: `stt_model_test.cpp`, `settings_test.cpp`, `dashboard_test.cpp`. The app's own `stt.cpp` ran both models on real takes
     on the PC, and with the memory cut off at nine points. The app's own `chat.cpp` ran with recordings for the microphone: both models, a
     change between takes, too little memory, a broken file and a missing one.
-  - Not tried on the console yet: Large at all (time, memory, text speed beside it). Not tried anywhere: its other languages.
+  - Both engines read their file in pieces of 8 MiB (`ModelFile`, `stt.cpp`): their own reading makes small ones, and each read
+    call costs a title about 1.4 ms (`patches/0201`). Large loaded in 4,573 ms the first time, and in 460 since.
+  - Checked on the console, firmware 12.40 (builds `fff8bff` and `60af8b3`, 2026-12-29), Q2_K_XL with images at 8k:
+    - Time for a take of 6, 12 and 30 s: Large 0.46, 0.94 and 2.7 s; Small 1.55 s for 12 s and 4.9 for the 30 s, which are full of words.
+      Both wrote the 12 s take (a real one) down word for word. Nothing for a silent take with Large.
+    - Loading: Large 460 ms the first time and 337 after that, Small 91 (was 697 the first time).
+    - Memory, all free: 953 MiB before, 539 with Large loaded, 462 after a take of 12 s and 320 after 30 s, 949 once it is freed.
+      Small: 831 loaded, 777 after a take. Free when ready 1,082 / 1,134 MiB, as before.
+    - The language model writes 21.0 tokens a second while either one works, 21.1 alone.
+    - 24 photos with Large loaded: all answered, the scores as in the runs before (21 and 22 of 24 the same, the rest one apart),
+      11.8 s a photo when nothing else was in the queue.
+    - Large chosen on the TV with the buttons: saved, used from the next take, and the plans have 0.4 GiB less. While a test held the
+      memory, the app went to Small by itself and back afterwards.
+  - Not tried on the console: a take spoken with Large through the controller (it was muted, and the app said so). Not tried
+    anywhere: Large's other languages.
