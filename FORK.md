@@ -551,3 +551,7 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
       memory, the app went to Small by itself and back afterwards.
   - Not tried on the console: a take spoken with Large through the controller (it was muted, and the app said so). Not tried
     anywhere: Large's other languages.
+- 2026-12-29 (in 1.0): releases have PS5LM's chat page for a browser, at `http://<console>:8081`. All earlier ones answered "File Not
+  Found" there, though the app says "chat in a browser on this network": the title check leaves the page out, and the release was built
+  the same way. A tag `voice-v*` now builds it from the pinned llama.cpp, as PS5LM 0.13.0 does for its own (`PS5LM_RELEASE_UI`). PS5LM's
+  `provenance` job is left out: it signs PS5LM's own package, and asks for rights the release workflow here does not have.

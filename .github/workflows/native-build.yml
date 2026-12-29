@@ -132,7 +132,8 @@ jobs:
         shell: bash
     env:
       DEBIAN_FRONTEND: noninteractive
-      PS5LM_RELEASE_UI: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/v')) && 'ON' || 'OFF' }}
+      # PS5LM Voice: a release tag's build has the browser chat page too, built from the pinned llama.cpp.
+      PS5LM_RELEASE_UI: ${{ startsWith(github.ref, 'refs/tags/voice-v') && 'ON' || 'OFF' }}
       BUILD_JOBS: '2'
       LLVM_CONFIG: /usr/bin/llvm-config-19
     steps:
@@ -182,20 +183,3 @@ jobs:
           echo 'Builds the pinned public SDK/runtime, patched RADV, UI and app title; checks ELF/FSELF structure.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Build tools and checksum-verified public SDK/driver dependencies download; no model or proprietary firmware is needed.' >> "$GITHUB_STEP_SUMMARY"
           echo 'This is static cross-build validation, not console boot, Vulkan execution, PS5 emulation or model inference.' >> "$GITHUB_STEP_SUMMARY"
-
-  provenance:
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/v'))
-    needs: ps5-title
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-      artifact-metadata: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ps5lm-package
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: 'ps5lm-app-v*.zip'

@@ -26,6 +26,8 @@ The second job downloads build tools, source dependencies and checksum-verified
 public SDK archives. It does **not** download a trained model or proprietary
 console firmware. Only the optional browser UI is omitted: its upstream fallback
 fetches a floating `latest` release. The native console dashboard is built.
+A release tag (`voice-v*`) builds that UI from the pinned llama.cpp and its lockfile
+(`PS5LM_RELEASE_UI=ON`), so the release has the chat page at `http://<console>:8081`.
 Normal `scripts/build-app.sh` builds keep the prebuilt browser UI enabled;
 `PS5LM_PREBUILT_UI=OFF` explicitly opts out and clears legacy CMake aliases.
 
