@@ -558,3 +558,4 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   - Checked on the console, firmware 12.40, with the release's own zip (2026-12-29): the page opens, answers at 21 tokens a second and
     keeps the conversation; the first message takes 11 s longer, since the file tools' 1,800 tokens go with it. Under a foreign name 403.
     1,078 / 1,128 MiB free when ready, 6 less than without the page.
+- 2026-12-30: **PS5LM Voice 1.0 came out**, titled "PS5LM Voice Launch", `voice-v1.0.0` from `95706c4`. The first 1.0 and the 1.0.1 were taken down.
