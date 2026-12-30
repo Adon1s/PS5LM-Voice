@@ -134,6 +134,7 @@ If the app cannot write to `/data/PS5LM`:
   memory runs short the app goes back to 512 MB by itself, but that can come too late.
 - The speech model loads on the first L2 press and unloads after 10 idle minutes or when the screen goes. A
   `ggml-base.en-q5_1.bin` or `ggml-parakeet-ultra-q4_k.bin` in `/data/PS5LM/whisper/` is used instead of the one in the app.
+- **From a phone or PC**, open `http://<console>:8081` in a browser for a chat page. The address is on Home.
 - Other devices use the console exactly as with PS5LM: point an OpenAI or Anthropic client at
   `http://<console>:8081`. Coding tools are in [docs/CLI.md](docs/CLI.md), request files from a PC in
   [docs/CONSOLE.md](docs/CONSOLE.md).

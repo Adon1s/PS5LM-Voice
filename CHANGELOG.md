@@ -46,6 +46,7 @@ It replaces a first 1.0 and a 1.0.1 of 2026-12-25.
   If the PS5 runs short and lends no more, the total goes down to what the model has.
 
 ### Fixed
+- **The chat page for a browser is there**, at `http://<console>:8081`. The first 1.0 and 1.0.1 answered "File Not Found".
 - **Gemma 4 E4B and E2B load again**, and **other websites cannot use the console from your browser**: both from PS5LM
   0.13.0, by Mert Cobanov, and both missing in the first 1.0. See its section below.
 - **No false "short of memory" while a model loads.** With system memory lent, the first 1.0 and 1.0.1 could say that the

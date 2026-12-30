@@ -555,3 +555,6 @@ PPSA99590 to `app_jailbreak.exact_title_ids` as for the stock app.
   Found" there, though the app says "chat in a browser on this network": the title check leaves the page out, and the release was built
   the same way. A tag `voice-v*` now builds it from the pinned llama.cpp, as PS5LM 0.13.0 does for its own (`PS5LM_RELEASE_UI`). PS5LM's
   `provenance` job is left out: it signs PS5LM's own package, and asks for rights the release workflow here does not have.
+  - Checked on the console, firmware 12.40, with the release's own zip (2026-12-29): the page opens, answers at 21 tokens a second and
+    keeps the conversation; the first message takes 11 s longer, since the file tools' 1,800 tokens go with it. Under a foreign name 403.
+    1,078 / 1,128 MiB free when ready, 6 less than without the page.
