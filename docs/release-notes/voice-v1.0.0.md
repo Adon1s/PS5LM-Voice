@@ -1,10 +1,18 @@
 **Happy New Year! This is my gift to you: something to play with on your PS5 over the holidays.** Hold L2, say something, let go, and a 27B AI model answers on your TV. It all runs on the console, and your PS5 can stay offline.
 
-PS5LM Voice is built on [PS5LM](https://github.com/cobanov/PS5LM) 0.13.0 by cobanov, without whom this wouldn't exist. Thank you!
+PS5LM Voice is built on [PS5LM](https://github.com/cobanov/PS5LM) 0.13.0 by cobanov. Thank you!
 
 ## Why I made it
 
-PS5LM was made to be used from a PC: the PS5 runs the model, and your other devices talk to it. On the PS5 itself it wasn't really usable. You could type with the controller, but each message was sent on its own, so the model forgot what you said before. PS5LM Voice is made for the couch, and everything PS5LM does from a PC still works.
+I've been using PS5LM for a while now. It gives my startup some cheap extra compute, though honestly it's mostly for fun. I'm happy with the app, and five of my PRs are part of it now. But I wanted to make sweeping changes that just wouldn't be right as a bunch of PRs, so I made PS5LM Voice: a version you can use just for fun, right on your PS5.
+
+PS5LM was made to be used from a PC, so it wasn't really usable on the PS5 itself. You could type with the controller, but each message was sent on its own, so the model forgot what you said before. PS5LM Voice is made for the couch, and everything PS5LM does from a PC still works.
+
+Voice is only one part of it. I also reworked the whole UI to make it much easier to use, and it can give the model over 1 GB more RAM than PS5LM. That closes a good part of the gap to running LLMs on Linux.
+
+If you want to run LLMs seriously on a PS5, I'd still go with Linux. It has the most memory, and there's even a project, [AIEngine](https://github.com/LaRazaDelSol/AIEngineOnSmallUniMem), that runs Qwen3.8 Flash Next on it, a 125B model, at about 50 tokens a second. But if you want to stay on the normal PS5 system and just have fun with it, this is for you.
+
+None of this would exist without cobanov's PS5LM. If you only want a server for your PC, the original is still great.
 
 ## What's different
 
