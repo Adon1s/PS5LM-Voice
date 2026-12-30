@@ -1,25 +1,66 @@
-PS5LM Voice 1.0 is built on [PS5LM](https://github.com/cobanov/PS5LM) 0.13.0. Thanks, cobanov!
+**Happy New Year! This is my gift to you: something to play with on your PS5 over the holidays.** Hold L2, say something, let go, and a 27B AI model answers on your TV. It all runs on the console, and your PS5 can stay offline.
 
-**New**
-- **Let go of L2 to send.** Your words show on the screen for three seconds, then go to the model. Circle keeps them, R2 sends at once. You can turn this off in Settings > Voice.
-- **A choice of speech model.** Settings > Voice: Large makes about half as many mistakes, is quicker, and also understands 24 other European languages, for 400 to 600 MB of memory instead of about 200. Both come with the app, so the zip is bigger now, about 470 MB.
-- **A guide on the first start.** Pick Qwen 3.8 27B, Gemma 4 12B or the small Gemma 4 E2B, try your microphone, and the model loads by itself. You only see it on a console without models; Settings > Startup runs it again.
-- **Offline is fine.** If your PS5 has no internet, the guide says which files to get on a PC and where to put them, by USB or FTP, and goes on when they are there.
-- **Chat from your phone or PC too.** Open `http://<your PS5's address>:8081` in a browser on the same network. The address is on the Home screen. Earlier releases were missing this page.
-- **More memory for bigger models.** Settings > Borrow system memory lends the model up to 1,024 MB of the PS5's own memory, 13.3 GB in all. It is off by default. Above 512 MB the PS5 can freeze when you open its menus, so the app warns you first. When memory runs short, it goes back to 512 MB by itself.
-- The memory total counts what the model may borrow, and the app offers to reload the model, so it counts right away.
-- A model file that is still being copied, or was cut short, is no longer offered for loading.
-- From PS5LM 0.13.0: an optional API key (Settings > Chat), and websites open in your browser can't use the console.
+PS5LM Voice is built on [PS5LM](https://github.com/cobanov/PS5LM) 0.13.0 by cobanov, without whom this wouldn't exist. Thank you!
 
-**If you have an earlier 1.0 or 1.0.1, please update.** This 1.0 replaces both. In the first 1.0, Gemma 4 E4B and E2B closed the app, and a website could reach the console through your browser.
+## Why I made it
 
-The console answers only under its IP address or a local name (`ps5`, `ps5.local`, `.lan`, `.ts.net` and similar). If you use a web client on another address, or a public domain name, put it in `LLAMA_ARG_CORS_ORIGINS` in `/data/PS5LM/env.txt`. Programs that use the IP address are not affected.
+PS5LM was made to be used from a PC: the PS5 runs the model, and your other devices talk to it. On the PS5 itself it wasn't really usable. You could type with the controller, but each message was sent on its own, so the model forgot what you said before. PS5LM Voice is made for the couch, and everything PS5LM does from a PC still works.
 
-**Good to know**
-- Tested on one console: an original PS5 on 12.40, kept offline. The guide's own download and models on a USB drive have not been tried on a PS5 yet.
+## What's different
+
+| | PS5LM 0.13.0 | PS5LM Voice |
+|---|---|---|
+| Talking to it on the TV | type one message at a time | hold L2 and talk, or type |
+| Remembers the conversation on the TV | no | yes |
+| Home screen | the model and its requests | your chat, with the requests one tab away |
+| First start | find and load a model yourself | a guide helps you pick a model, test your mic and load it |
+| PS5 without internet | copy a model over yourself | the guide says which files to get and where to put them |
+| Turning the screen off for more memory | a line in a file on the console | a button, a setting or a sleep timer |
+
+## More RAM for the model
+
+On an original PS5:
+
+| | Memory for the app and its model |
+|---|---|
+| PS5LM 0.13.0 | 12.2 GB |
+| PS5LM Voice, as installed | 12.3 GB |
+| PS5LM Voice, borrowing 512 MB | 12.8 GB |
+| PS5LM Voice, borrowing 1,024 MB | **13.3 GB** |
+
+The app's screen uses about 350 MB of that. Turn it off and the model gets that too.
+
+Borrowing is experimental and off by default. **Above 512 MB the PS5 can freeze when you open its menus, and a restart ends the jailbreak**, so the app warns you first. When memory runs short, it goes back to 512 MB by itself, but that can come too late.
+
+## The settings I added
+
+**Screen and memory**
+- **Turn the screen off:** the model keeps running. Hold Triangle for 2 seconds to bring the screen back.
+- **Turn off and reload the model:** for a model that needs all of the freed memory in one piece.
+- **Sleep the screen after:** 5, 15 or 30 minutes, or 1 hour. Any button wakes it.
+- **Borrow system memory:** 128, 256, 512, 768 or 1,024 MB.
+
+**Voice**
+- **Speech model:** Small or Large. Large makes about half as many mistakes and is quicker, but takes 400 to 600 MB of memory instead of about 200. It should also understand 24 other European languages. Small is English only.
+- **Send when you let go of L2:** your words show for three seconds, then go to the model. Circle stops them, R2 sends at once. Turn it off and only R2 sends.
+
+**Startup**
+- **First-start guide:** run it again whenever you like.
+
+## Install
+
+1. Unzip, and copy the `PPSA99590` folder to `/data/homebrew`. The zip is about 470 MB because both speech models are in it.
+2. Open PS5LM Voice and follow the guide.
+
+You need the same jailbreak setup as for PS5LM: [what you need](https://github.com/Adon1s/PS5LM-Voice#what-you-need). To chat from your phone or PC, open `http://<your PS5's address>:8081` in a browser. The address is on the Home screen.
+
+**Had an earlier 1.0 or 1.0.1? Please update.** Copy the new folder over the old one; your models and settings stay. In the first 1.0, a website could reach the console through your browser, and two Gemma 4 models closed the app.
+
+## Good to know
+
+- I've tested it on one console: an original PS5 on 12.40, kept offline. The guide's own download and models on a USB drive haven't been tried on a PS5 yet.
 - An idle PS5 lent 1,024 MB without trouble, but no model has used more than 512 MB of it yet.
-- The small speech model is English only. We have only tested the large one in English.
-
-**Install:** unzip, copy the `PPSA99590` folder to `/data/homebrew`. To update, copy it over the old one; your models and settings stay. Check the zip against its `.sha256` first.
+- I've only tested speech in English.
+- Using a web client on another address, or a public domain name? Put it in `LLAMA_ARG_CORS_ORIGINS` in `/data/PS5LM/env.txt`. Programs that use the PS5's IP address need nothing.
 
 Every change, measured: [FORK.md](https://github.com/Adon1s/PS5LM-Voice/blob/ci/lean/FORK.md)
